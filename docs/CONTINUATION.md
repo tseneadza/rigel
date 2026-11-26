@@ -4,6 +4,41 @@ Read this first at the start of every Rigel session. Newest entry on top.
 
 ---
 
+## Toolbox view embed VERIFIED in the app + "Open in ToolBox" links (2026-11-26, ~01:10)
+
+**Branch:** `feature/rigel-live-embed` · committed at the end of this session (see git log).
+
+- VERIFIED IN THE TAURI APP (dev build, `cargo run` in desktop/src-tauri with Vite on 1425): Toolbox view shows
+  ToolBox's `/live` in the frame (`.verify-screenshots/live-embed-b.png`). ToolBox's /live sends
+  `frame-ancestors tauri://localhost http://localhost:1425 http://127.0.0.1:1425`. A page-overflow bug (scrollbars
+  in the frame) was fixed in ToolBox's dashboard.html the same night.
+- NEW: "Open in ToolBox" links from the framed Live view. The page posts `{type: "toolbox:open", path}`; ToolBoxLive
+  accepts it only from its own frame window and ToolBox's origin, only a plain path (no //, backslash, whitespace,
+  control chars, >300), and calls the Rust command `toolbox_open` (`src-tauri/src/toolbox_link.rs`, registered in
+  lib.rs), which re-checks: http only, host 127.0.0.1 / localhost / toolbox, numeric port, plain path; then
+  `/usr/bin/open`. Rust unit tests pass on the Mac (`cargo test --lib toolbox_link`); JS tests pass.
+- Tests: `npx vitest run` 7 files / 116 tests (includes Press tests `press_ToolBoxLive.test.jsx`).
+- NOT VERIFIED: clicking "Open in ToolBox" in the real app (the dev instance had no sidecar running, so no apps
+  were connected); a release build (`tauri build`) with the new CSP.
+- Note: two dev Rigel instances were running (an older `target/debug/app` from an earlier session, pid 4654, and
+  the new one). Quit the older one.
+
+## Toolbox view becomes an embed of ToolBox's Live view (live-view-v8 AC8) BUILT, not verified in the app (2026-11-26)
+
+**Branch:** `feature/rigel-live-embed` (from `feature/rigel-toolbox-view` at `4bb5ec3`) · **Not committed.**
+
+- Why: ToolBox PRD-live-view-hud D22/D23, R21 and spec `ToolBox/.cheese/specs/live-view-v8.md` AC8. ToolBox serves one Live view at `GET /live`; every app embeds it, so Rigel's own map goes.
+- BUILT:
+  - `desktop/src/components/ToolBoxLive.jsx` (new): `<iframe title="ToolBox Live view" src="<base>/live" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox">` filling the view (no top navigation, so the framed page can't navigate Rigel's window). `<base>` is the sidecar's ToolBox URL (`/api/rigel/toolbox/status` `.url`: `toolbox_config.url`, else `~/.toolbox/service.json`, else `http://127.0.0.1:8795`); `http://127.0.0.1:8795` until the first status arrives or when ToolBox is disabled. Not `http://toolbox`: port 80 there is a 302 to `http://toolbox:8795/live`, and CSP checks redirect targets. Before showing the frame it probes `<base>/status` with `fetch(..., {mode: "no-cors"})`, 3 s timeout (an opaque reply = up, a network error/timeout = down). Down: "ToolBox isn't running", `toolbox serve`, a Retry button, and an automatic retry every 10 s. While the first probe runs it shows "Connecting to ToolBox at ...". It keeps probing every 10 s while the frame is shown: if ToolBox stops, the message replaces the frame; when it comes back, a new frame loads (fresh page).
+  - `ViewArea.jsx`: renders `ToolBoxLive` (section gets `view-area--embed`). `App.jsx`: passes `toolbox={{ url }}` only; the header 2D/3D toggle is gone (the Live view has its own). `styles.css`: `.view-area--embed`, `.tb-live-frame`, `.tb-live-msg`, `.tb-live-retry`.
+  - `src-tauri/tauri.conf.json`: `csp` was `null`; now `{"frame-src": "'self' http://toolbox http://toolbox:8795 http://127.0.0.1:8795 http://localhost:8795"}` (ToolBox's port 8795 is fixed in the CSP; a different port needs a CSP change) plus `dangerousDisableAssetCspModification: true`. Only frame-src is set, so everything else (sidecar fetches, the probe, scripts, styles) is as unrestricted as before; the flag stops Tauri adding nonce-only `script-src`/`style-src`, which would otherwise be created and could block the bundle.
+  - Now unused but left in place (deleting is blocked): `ToolBoxMap.jsx`, `ToolBoxScene.jsx`, `ToolBoxModeToggle.jsx`, `toolboxFlat.js`, `toolboxScene.js`, `toolboxView.js`. Their tests still run. Delete them (and their tests) when Tony agrees. `three` is no longer in the bundle (main JS 277 kB, was 759 kB).
+- Embed origins CONFIRMED: dev `http://localhost:1425` (vite port 1425, devUrl), built macOS app `tauri://localhost`. These two must be in ToolBox's `embed_origins` (`:1420` is AgenticOS, not Rigel).
+- Popups: Rigel has no opener/shell plugin and no `on_new_window` handler (Tauri 2.11.5), so links opened from the frame with `target=_blank` don't go to the system browser. What WKWebView/Tauri does by default with such a popup (ignore it or open a bare window) is NOT verified. Sending them to the browser needs `tauri-plugin-opener` plus an `on_new_window` handler in `src-tauri/src/lib.rs` (Rust change, not done).
+- Tests: `src/__tests__/ToolBoxLive.test.jsx` (10, new: frame src/title/sandbox, default URL, not-running message + Retry, Retry re-probes, auto-retry every 10 s, up -> down -> up while framed with fake timers, probe uses no-cors on /status, ViewArea shows the embed). `npx vitest run`: 6 files, 70 tests pass. `npx vite build --outDir /tmp/rigel-build-live2` passes.
+- NOT VERIFIED: the real embed in the Tauri app (ToolBox's `/live` doesn't exist yet); the CSP change in a real Tauri build (no Rust build here); whether WKWebView treats `http://` frames from `tauri://localhost` as mixed content (127.0.0.1 is trustworthy, `http://toolbox` may not be); the down/up message in the app; what a `target=_blank` link from the frame does in Tauri.
+- Next: (1) when ToolBox `/live` is up with `http://localhost:1425` and `tauri://localhost` in `embed_origins`, run `npm run tauri dev`, open Toolbox view, screenshot; stop ToolBox and check the message and the 10 s retry; (2) do the same in a release build; (3) ask Tony before deleting the unused map files.
+
 ## Toolbox view M2: Rigel and other agent pinned in 2D (v8.3) BUILT and verified (2026-11-25, 03:05)
 
 **Branch:** `feature/rigel-toolbox-view` · **Not committed.**

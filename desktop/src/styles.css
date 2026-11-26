@@ -1018,6 +1018,35 @@ body[data-minimized="true"] {
   margin: 0 0 8px;
 }
 .view-area p { color: #7f93b3; font-size: 13px; }
+/* Toolbox view: ToolBox's Live view in a frame (live-view-v8 AC8). */
+.view-area--embed { display: flex; flex-direction: column; overflow: hidden; }
+.tb-live-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 1px solid rgba(120, 200, 255, 0.18);
+  border-radius: 10px;
+  background: #050b18;
+}
+.tb-live-msg {
+  margin: auto;
+  max-width: 460px;
+  padding: 22px 26px;
+  border: 1px solid rgba(120, 200, 255, 0.18);
+  border-radius: 10px;
+  background: rgba(5, 11, 24, 0.85);
+}
+.tb-live-msg code { color: #dcebff; }
+.tb-live-retry {
+  margin-top: 6px;
+  padding: 6px 16px;
+  border: 1px solid rgba(120, 200, 255, 0.45);
+  border-radius: 6px;
+  background: transparent;
+  color: rgb(120, 200, 255);
+  cursor: pointer;
+}
+.tb-live-retry:hover { background: rgba(120, 200, 255, 0.12); }
 .brain-chip {
   position: absolute;
   right: 18px;
