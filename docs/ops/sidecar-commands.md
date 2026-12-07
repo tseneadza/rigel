@@ -1,70 +1,53 @@
-# Checking the sidecars (Rigel and OSA)
+# Sidecar commands (Rigel and OSA)
 
-Two Python sidecars run on this Mac. They are different programs. Check them by path, not by name.
+Two Python sidecars run on this Mac. Both run as **launchd jobs**: they start
+at login and launchd restarts them if they crash. Control them with the shell
+commands below, not `pkill` or `kill`. launchd restarts a killed sidecar, so
+killing it never keeps it down.
 
-| Name | Folder it runs from | Process to look for | Port |
-|---|---|---|---|
-| Rigel | `~/Codehome/rigel` | `python -m sidecar` | 5140 |
-| OSA / AgenticOS | `~/Codehome/AgenticOS` | `gui.sidecar` | none on 5140 |
+| Sidecar | Folder | Process | Port | launchd job | Log |
+|---|---|---|---|---|---|
+| Rigel | `~/Codehome/rigel` | `python -m sidecar` | 5140 | `com.rigel.sidecar` | `~/Codehome/rigel/logs/sidecar.log` |
+| OSA / AgenticOS | `~/Codehome/AgenticOS` | `python -m gui.sidecar` | 5130 | `com.agenticos.sidecar` | `~/Codehome/AgenticOS/data/logs/sidecar.log` |
 
-## Check if running
+Job files live in `~/Library/LaunchAgents/<job>.plist`.
 
-```bash
-# Rigel
-pgrep -fl "python -m sidecar"
+## Commands
 
-# OSA / AgenticOS
-pgrep -fl "gui.sidecar"
-
-# Who is listening on Rigel's port (5140)
-lsof -nP -iTCP:5140 -sTCP:LISTEN
-```
-
-No output means that sidecar is not running.
-
-To see which folder a process came from:
+They're defined in `~/.config/shell/zsh/30-functions.zsh` (the shared helper `_sc`)
+and `40-aliases.zsh`.
 
 ```bash
-ps -o pid,ppid,etime,command -p <PID>
+rigel-start    / osa-start     # load the job, wait for the health check
+rigel-stop     / osa-stop      # unload the job; stays down until -start or next login
+rigel-restart  / osa-restart   # launchctl kickstart -k, then health check
+rigel-status   / osa-status    # launchd state, pid, last exit + health endpoint
+rigel-pids     / osa-pids      # running process
+rigel-log      / osa-log       # tail -f the log
+rigel-port                     # who is listening on :5140
+osa-on, osa-off                # aliases for osa-start / osa-stop
 ```
 
-## Stop
+Health endpoints: Rigel `GET /api/rigel/health`, OSA `GET /api/health`.
+
+## Running a sidecar by hand (debugging)
+
+Stop the launchd job first, or the two copies fight over the port:
 
 ```bash
-# Rigel (stops until you start it again)
-pkill -f "python -m sidecar"
+rigel-stop
+cd ~/Codehome/rigel && .venv/bin/python -m sidecar   # Ctrl-C when done
+rigel-start
 ```
 
-OSA is managed by launchd (`~/Library/LaunchAgents/com.agentcos.sidecar.plist`), which restarts it when it stops. Stopping it with `kill` only works for a moment. To stop it for good:
+## Notes
 
-```bash
-launchctl unload ~/Library/LaunchAgents/com.agentcos.sidecar.plist
-```
-
-To start it again:
-
-```bash
-launchctl load ~/Library/LaunchAgents/com.agentcos.sidecar.plist
-```
-
-## Start Rigel's sidecar (from the Rigel repo)
-
-```bash
-cd ~/Codehome/rigel
-nohup .venv/bin/python -m sidecar > /tmp/rigel-sidecar.log 2>&1 &
-```
-
-Log: `/tmp/rigel-sidecar.log`.
-
-## Suggested aliases (not yet added to ~/.zshrc)
-
-```bash
-alias rigel-status='pgrep -fl "python -m sidecar" || echo "Rigel sidecar: not running"'
-alias osa-status='pgrep -fl "gui.sidecar" || echo "OSA sidecar: not running"'
-alias rigel-port='lsof -nP -iTCP:5140 -sTCP:LISTEN'
-alias rigel-stop='pkill -f "python -m sidecar"'
-alias osa-off='launchctl unload ~/Library/LaunchAgents/com.agentcos.sidecar.plist'
-alias osa-on='launchctl load ~/Library/LaunchAgents/com.agentcos.sidecar.plist'
-```
-
-Add them to `~/.zshrc`, then run `source ~/.zshrc`.
+- After editing a job's plist, run `rigel-stop && rigel-start` (or the `osa-` pair).
+  `restart` alone doesn't reload the plist.
+- Both jobs have `ExitTimeOut` 15. A sidecar that hangs on shutdown is
+  force-killed after 15 seconds. OSA takes several seconds to shut down, and
+  `osa-stop` waits for it.
+- The OSA job sets `OLLAMA_HOST=0.0.0.0:12434` and `PATH`. Secrets come from
+  `~/.agentic-os/.env`, which the sidecar loads itself.
+- The AgenticOS desktop app only spawns a sidecar when :5130 is down, so it
+  works alongside the launchd job.
