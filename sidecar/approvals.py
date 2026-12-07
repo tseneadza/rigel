@@ -1,9 +1,14 @@
-"""ToolBox approvals — the human-in-the-loop half of MCP elicitation.
+"""ToolBox approvals — the human-in-the-loop half of a gated tool call.
 
 When a server behind ToolBox wants permission (osa-system's gated tools),
-``toolbox_client`` opens an ``Approval`` here and blocks on it. The desktop
-polls ``pending()``, shows the card, speaks ``spoken``, and answers through
-``answer()`` (click) or ``interpret()`` (voice / free text).
+ToolBox brokers the approval and pushes it to Rigel over its authenticated
+approval channel (``approval_channel.py``, protocol: ToolBox
+``docs/APPROVALS.md``), which opens an ``Approval`` here. The desktop polls
+``pending()``, shows the card with the exact text ToolBox sent, speaks
+``spoken``, and answers through ``resolve()`` (click) or ``interpret()``
+(voice / free text). A channel approval's ``responder`` posts the answer back
+to ToolBox, and ToolBox's reply (ok, too late, already answered...) decides
+the final status. (The older MCP-elicitation path is retired.)
 
 Safety rules (approval-gate-validation):
   * The only way to approve is an explicit answer: a click on Approve, or an
@@ -14,8 +19,9 @@ Safety rules (approval-gate-validation):
     follow-up questions if you're not sure of the intent").
   * A mixed answer ("yes— no wait") is unclear, and negation wins over any
     keyword match for approval only if it's unambiguous.
-  * No Rigel-side timeout (Tony's call). A server may still give up on its
-    own; the approval is then marked ``expired`` and can't be answered.
+  * Time limits belong to ToolBox now (default 45 s, +45 s once Rigel says
+    the question is in front of the person). A late answer comes back
+    ``too_late`` and the approval shows as expired. Rigel adds no timeout.
 """
 from __future__ import annotations
 
@@ -23,9 +29,11 @@ import json
 import logging
 import re
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from typing import Callable
 
 _LOCK = threading.Lock()
 _APPROVALS: dict[str, "Approval"] = {}
@@ -49,6 +57,17 @@ class Approval:
     answered_via: str | None = None  # click | voice | typed
     detail: str | None = None
     follow_ups: int = 0
+    # Channel approvals (from ToolBox's approval stream). A plain Approval has
+    # none of these and resolves locally.
+    text_hash: str | None = None
+    deadline: float | None = None      # Unix seconds, ToolBox's clock
+    grantable: bool = False
+    outcome: str | None = None         # ok | too_late | conflict | mismatch | forbidden | error
+    closed_at: float | None = None     # time.time() when it left "pending"
+    full_text: str = ""                # what "read it" speaks
+    presented: bool = False
+    responder: Callable[[str, str, int | None], str] | None = field(default=None, repr=False)
+    _answering: bool = field(default=False, repr=False)
     _event: threading.Event = field(default_factory=threading.Event, repr=False)
 
     def wait(self) -> str:
@@ -56,15 +75,92 @@ class Approval:
         self._event.wait()
         return "approve" if self.status == "approved" else "decline"
 
-    def resolve(self, decision: str, via: str) -> bool:
+    def resolve(self, decision: str, via: str, grant_minutes: int | None = None) -> bool:
+        """Apply an answer. False only if it was already closed. For a channel
+        approval the answer goes to ToolBox first and ToolBox's reply decides
+        the status; on a retryable failure the approval stays pending with
+        ``outcome`` and ``detail`` saying why."""
         with _LOCK:
             if self.status != "pending":
                 return False
-            self.status = "approved" if decision == "approve" else "declined"
-            self.answered_via = via
-        logger.info("approval %s %s via=%s tool=%s", self.id, self.status, via, self.tool)
-        self._event.set()
+            responder = self.responder
+            if responder is not None:
+                self._answering = True
+        if responder is None:
+            with _LOCK:
+                self.status = "approved" if decision == "approve" else "declined"
+                self.answered_via = via
+                self.closed_at = time.time()
+            logger.info("approval %s %s via=%s tool=%s", self.id, self.status, via, self.tool)
+            self._event.set()
+            return True
+        try:
+            result = responder(decision, via, grant_minutes if decision == "approve" else None)
+        except Exception as e:  # noqa: BLE001 — never leave the card stuck on a bug
+            logger.warning("approval %s answer failed: %r", self.id, e)
+            result = "error"
+        finally:
+            self._answering = False
+        with _LOCK:
+            if self.status != "pending":      # ToolBox's resolved event got here first
+                return result == "ok"
+            self.outcome = result
+            if result == "ok":
+                self.status = "approved" if decision == "approve" else "declined"
+                self.answered_via = via
+            elif result == "too_late":
+                self.status = "expired"
+                self.detail = "Too late: the time ran out, so ToolBox declined it."
+            elif result == "conflict":
+                self.status = "expired"
+                self.detail = "Already answered somewhere else."
+            elif result == "mismatch":
+                self.detail = "The request changed before your answer arrived. Nothing was answered; read the card again."
+            elif result == "forbidden":
+                self.detail = "ToolBox refused Rigel's answer (check the app token). You can still answer on the ToolBox dashboard."
+            else:
+                self.detail = "Couldn't reach ToolBox to send your answer. Try again, or use the ToolBox dashboard."
+            if self.status != "pending":
+                self.closed_at = time.time()
+        logger.info("approval %s answer=%s via=%s result=%s status=%s tool=%s",
+                    self.id, decision, via, result, self.status, self.tool)
+        if self.status != "pending":
+            self._event.set()
         return True
+
+    def close_from_toolbox(self, event: dict) -> None:
+        """ToolBox says this approval is resolved (``resolved`` event): close
+        the card, whoever answered. Ignored while our own answer is in flight
+        (``resolve`` then finalises it with the same facts)."""
+        state = str(event.get("state") or "")
+        by = str(event.get("answered_by") or "")
+        via = str(event.get("via") or "")
+        reason = event.get("reason")
+        with _LOCK:
+            if self.status != "pending" or (self._answering and via == "app"):
+                return
+            if state == "approved":
+                self.status = "approved"
+            elif state == "denied":
+                self.status = "declined"
+            else:
+                self.status = "expired"
+            self.answered_via = via or None
+            if via == "dashboard":
+                self.detail = "Answered on the ToolBox dashboard."
+            elif via == "grant":
+                self.detail = "Allowed by an earlier \"allow for a few minutes\" choice."
+            elif state == "expired":
+                self.detail = "Expired: no answer in time, so it was declined."
+            elif state == "could_not_ask":
+                self.detail = "ToolBox couldn't ask" + (f": {reason}" if reason else ".")
+            elif state == "cancelled":
+                self.detail = "The call ended" + (f": {reason}" if reason else ".")
+            elif by:
+                self.detail = f"Answered by {by}."
+            self.closed_at = time.time()
+        logger.info("approval %s closed by ToolBox state=%s via=%s tool=%s", self.id, state, via, self.tool)
+        self._event.set()
 
     def expire_if_pending(self, detail: str) -> None:
         with _LOCK:
@@ -72,6 +168,7 @@ class Approval:
                 return
             self.status = "expired"
             self.detail = detail
+            self.closed_at = time.time()
         logger.info("approval %s expired tool=%s: %s", self.id, self.tool, detail)
         self._event.set()
 
@@ -86,6 +183,10 @@ class Approval:
             "status": self.status,
             "answered_via": self.answered_via,
             "detail": self.detail,
+            "outcome": self.outcome,
+            "deadline": self.deadline,
+            "grantable": self.grantable,
+            "remote": self.responder is not None,
         }
 
 
@@ -122,6 +223,11 @@ def open_approval(tool: str, message: str, schema: dict) -> Approval:
         created_at=datetime.now(timezone.utc).isoformat(),
     )
     logger.info("approval %s opened tool=%s", a.id, a.tool)
+    _register(a)
+    return a
+
+
+def _register(a: Approval) -> None:
     with _LOCK:
         _APPROVALS[a.id] = a
         _ORDER.append(a.id)
@@ -130,7 +236,57 @@ def open_approval(tool: str, message: str, schema: dict) -> Approval:
             if old is not None and old.status == "pending":
                 break
             _APPROVALS.pop(_ORDER.pop(0), None)
+
+
+def open_channel_approval(record: dict, responder: Callable[[str, str, int | None], str]) -> Approval:
+    """Open (or update) the approval for a ToolBox ``approval`` event. The same
+    id again only moves the deadline (ToolBox does that on ``presented``), so a
+    second card is never made. The text shown and spoken is ToolBox's own."""
+    from toolbox_approvals import summarize_for_voice  # the shared library
+
+    aid = str(record["id"])
+    with _LOCK:
+        existing = _APPROVALS.get(aid)
+        if existing is not None:
+            if record.get("deadline") is not None:
+                existing.deadline = record.get("deadline")
+            return existing
+    message = str(record.get("message") or "")
+    server, tool = str(record.get("server") or ""), str(record.get("tool") or "")
+    spoken_core, is_full = summarize_for_voice(message)
+    spoken = f"I need your OK. {spoken_core}" + (" Should I go ahead?" if is_full else "")
+    a = Approval(
+        id=aid,
+        tool=f"{server}.{tool}" if server else tool,
+        message=message,
+        schema=record.get("schema") or {},
+        spoken=spoken,
+        created_at=datetime.now(timezone.utc).isoformat(),
+        text_hash=record.get("text_hash"),
+        deadline=record.get("deadline"),
+        grantable=bool(record.get("grantable")),
+        full_text=" ".join(message.split()),
+        responder=responder,
+    )
+    logger.info("approval %s opened tool=%s source=toolbox-channel app=%s", a.id, a.tool, record.get("app"))
+    _register(a)
     return a
+
+
+def close_from_event(event: dict) -> Approval | None:
+    a = get(str(event.get("id") or ""))
+    if a is not None:
+        a.close_from_toolbox(event)
+    return a
+
+
+def recently_closed(seconds: float = 20.0) -> list[dict]:
+    """Approvals that left 'pending' in the last few seconds, so the desktop can
+    say why a card went away (answered on the dashboard, expired...)."""
+    cutoff = time.time() - seconds
+    with _LOCK:
+        return [_APPROVALS[i].public() for i in _ORDER
+                if _APPROVALS[i].closed_at and _APPROVALS[i].closed_at >= cutoff]
 
 
 def get(approval_id: str) -> Approval | None:
@@ -209,7 +365,9 @@ def _clear_yes_start(text: str) -> bool:
     return bool(_YES.search(_normalize(text))) and not _NO.search(text) and not _HEDGE.search(text.strip())
 
 
-def _keyword_decision(text: str) -> str:
+def _local_keyword_decision(text: str) -> str:
+    """Rigel's original rules, kept only as a fallback if the shared library
+    isn't installed. ``toolbox_approvals.parse_yes_no`` was written from these."""
     t = _normalize(text)
     if not t:
         return "unclear"
@@ -218,10 +376,22 @@ def _keyword_decision(text: str) -> str:
     if _HEDGE.search(text.strip()):
         return "unclear"
     if yes and not no:
-        return "approve"
+        return "approve" if len(text.split()) <= 6 else "unclear"
     if no and not yes:
         return "decline"
     return "unclear"
+
+
+def _keyword_decision(text: str) -> str:
+    """approve | decline | unclear, by the shared rules (ToolBox's
+    ``toolbox_approvals.parse_yes_no``, the same ones Fritz uses). Falls back
+    to the local copy if the library is missing; unclear is always safe."""
+    try:
+        from toolbox_approvals import parse_yes_no
+    except ImportError:
+        logger.warning("toolbox_approvals not installed; using Rigel's local yes/no rules")
+        return _local_keyword_decision(text)
+    return {"yes": "approve", "no": "decline"}.get(parse_yes_no(text), "unclear")
 
 
 _CLASSIFY_PROMPT = (
@@ -270,6 +440,9 @@ _DECISION_SCHEMA = {
 }
 
 
+_READ_IT = re.compile(r"\bread (?:it|that|all|the (?:whole|full)\b)", re.I)
+
+
 def interpret(approval: Approval, text: str, llm_config: dict | None, via: str = "voice") -> dict:
     """Classify a free-form answer. Applies it if clear; otherwise returns a
     follow-up question. Keyword match first (fast, deterministic); the LLM
@@ -278,8 +451,10 @@ def interpret(approval: Approval, text: str, llm_config: dict | None, via: str =
     decision = _keyword_decision(text)
     logger.info("approval %s heard via=%s text=%r keyword=%s", approval.id, via, text, decision)
     follow_up = ""
-    if decision == "approve" and len(text.split()) > 6:
-        decision = "unclear"
+    if decision == "unclear" and approval.full_text and _READ_IT.search(text):
+        # "Say 'read it' to hear all": the full text, then the question again.
+        return {"decision": "unclear", "follow_up": f"{approval.full_text} Should I go ahead?",
+                "approval": approval.public()}
     if decision == "unclear" and not _is_filler(text):
         decision, follow_up = _llm_decision(approval.spoken, text, llm_config)
         # Approval is for a clear yes only. A model that says "approve" about
@@ -288,7 +463,10 @@ def interpret(approval: Approval, text: str, llm_config: dict | None, via: str =
             decision = "unclear"
     if decision in ("approve", "decline"):
         applied = approval.resolve(decision, via)
-        if not applied:
+        if not applied or approval.status not in ("approved", "declined"):
+            if approval.status == "pending":   # ToolBox couldn't take the answer; say so, ask again
+                return {"decision": "unclear", "approval": approval.public(),
+                        "follow_up": (approval.detail or "I couldn't send that answer.") + " Please try again."}
             return {"decision": "closed", "status": approval.status, "approval": approval.public()}
         return {"decision": decision, "status": approval.status, "approval": approval.public()}
     approval.follow_ups += 1

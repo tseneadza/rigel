@@ -7,13 +7,18 @@ session to the shared ToolBox service, identified as ``rigel`` (MCP
 clientInfo), on a private asyncio loop in a daemon thread, and gives the
 rest of the (synchronous) sidecar plain blocking functions.
 
-Approvals: some servers behind ToolBox (osa-system's gated tools) ask the
-human through MCP elicitation. ToolBox forwards that request to us; we hand
-it to ``approvals.py``, which parks it until Tony answers on the console
-card or by voice. There is deliberately no Rigel-side timeout on that wait
-(Tony's call, 2026-11-15) — but the *server* may give up on its own
-(osa-system declines after 120 s), in which case the call returns and the
-still-open approval is marked expired.
+Approvals: some servers behind ToolBox (osa-system's gated tools) need the
+human's OK. ToolBox no longer forwards that as MCP elicitation (it never worked
+under MCP 2026-07-28: NoBackChannelError). It brokers the approval itself and
+pushes it to the calling app over an authenticated SSE channel, which Rigel
+listens to in ``approval_channel.py``. For ToolBox to know a call is Rigel's,
+this MCP connection carries Rigel's app token as ``Authorization: Bearer``.
+Without a token the approvals go to the ToolBox dashboard instead. The
+``elicitation_callback`` is therefore removed on purpose: Rigel no longer
+declares the elicitation capability, so nothing is ever asked of this session.
+A ``call`` blocks while the approval is open; ToolBox sets the time limit
+(see docs/APPROVALS.md in ToolBox) and a still-open approval is marked expired
+if the call ends first.
 
 Where ToolBox is: ``~/.toolbox/service.json`` (written by ``toolbox serve``,
 holds host + port), falling back to 127.0.0.1:8795. ``toolbox_config.url``
@@ -32,7 +37,7 @@ from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import Any
 
-from sidecar import approvals
+from sidecar import approvals, keychain
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +50,13 @@ NEED_TIMEOUT_S = 30.0
 # Characters of a tool result handed back to the LLM. Tool outputs (a mail
 # search, a directory listing) can be huge; the brain needs the gist.
 MAX_RESULT_CHARS = 8000
+
+
+def auth_headers() -> dict[str, str]:
+    """``Authorization: Bearer <app token>`` for the MCP connection, so ToolBox
+    binds this session's approvals to Rigel. Empty with no token."""
+    token = keychain.toolbox_app_token()
+    return {"Authorization": f"Bearer {token}"} if token else {}
 
 
 class ToolBoxUnavailable(Exception):
@@ -118,10 +130,6 @@ class ToolBoxClient:
         self._session_task: asyncio.Task | None = None
         self._url: str | None = None
         self._connect_lock: asyncio.Lock | None = None
-        # Stack of the calls currently waiting on ToolBox, so an elicitation
-        # (which arrives on the session's receive task, not the caller's)
-        # can be attributed to a tool. Same approach as ToolBox's bridge.
-        self._active_calls: list[str] = []
 
     # ── loop plumbing ────────────────────────────────────────────────────
 
@@ -158,14 +166,14 @@ class ToolBoxClient:
             async with AsyncExitStack() as stack:
                 # No read timeout on the stream: an approval can legitimately
                 # keep a call open for as long as Tony takes to answer.
-                http = create_mcp_http_client(timeout=httpx2.Timeout(MCP_DEFAULT_TIMEOUT, read=None))
+                http = create_mcp_http_client(
+                    headers=auth_headers(), timeout=httpx2.Timeout(MCP_DEFAULT_TIMEOUT, read=None))
                 await stack.enter_async_context(http)
                 streams = await stack.enter_async_context(streamable_http_client(url + "/mcp", http_client=http))
                 read, write = streams[0], streams[1]
                 session = await stack.enter_async_context(
                     ClientSession(
                         read, write,
-                        elicitation_callback=self._on_elicit,
                         client_info=types.Implementation(name=CLIENT_NAME, version=CLIENT_VERSION),
                     )
                 )
@@ -179,20 +187,6 @@ class ToolBoxClient:
             logger.warning("ToolBox session closed: %r", e)
         finally:
             self._session = None
-
-    async def _on_elicit(self, context, params):
-        from mcp import types
-
-        if getattr(params, "mode", "form") != "form":
-            return types.ElicitResult(action="decline")
-        tool = self._active_calls[-1] if self._active_calls else "unknown tool"
-        schema = getattr(params, "requested_schema", None) or {}
-        approval = approvals.open_approval(tool=tool, message=params.message, schema=schema)
-        logger.info("ToolBox approval %s opened for %s", approval.id, tool)
-        decision = await self._loop.run_in_executor(None, approval.wait)
-        if decision != "approve":
-            return types.ElicitResult(action="decline")
-        return types.ElicitResult(action="accept", content=approvals.accept_content(schema))
 
     # ── public, blocking API ────────────────────────────────────────────
 
@@ -214,11 +208,7 @@ class ToolBoxClient:
 
         async def go():
             session = await self._ensure(url)
-            self._active_calls.append(tool)
-            try:
-                return await session.call_tool("call", {"tool": tool, "arguments": arguments or {}})
-            finally:
-                self._active_calls.remove(tool)
+            return await session.call_tool("call", {"tool": tool, "arguments": arguments or {}})
         try:
             result = self._run(go(), None)
         except ToolBoxUnavailable:

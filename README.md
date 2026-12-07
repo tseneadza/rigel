@@ -156,6 +156,7 @@ rigel/
     ├── tool_brain.py     ToolBox tool-use loop (Claude + Ollama)
     ├── toolbox_client.py MCP client for ToolBox (clientInfo "rigel")
     ├── approvals.py      ToolBox approvals: card + spoken yes/no
+    ├── approval_channel.py  listens to ToolBox's approval channel (needs an app token)
     └── db.py             SQLite store: turns, command_attempts, settings
 ```
 

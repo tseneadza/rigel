@@ -12,6 +12,9 @@ Order: Keychain first, then ``ANTHROPIC_API_KEY`` / ``ANTHROPIC_AUTH_TOKEN``
 in the environment (the SDK's own lookup), so an explicit env var still
 works off-Mac or for a one-off override.
 
+The ToolBox app token (service ``rigel-toolbox-app-token``, or env
+``RIGEL_TOOLBOX_TOKEN``) is read the same way; see ``toolbox_app_token()``.
+
 To (re)store the key without it appearing on screen or in ``ps``:
     k=$(pbpaste); printf 'add-generic-password -U -s rigel-anthropic-key -a "$USER" -w "%s"\\n' "$k" | security -i; unset k
 """
@@ -62,6 +65,35 @@ def anthropic_key_source() -> str | None:
     if os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN"):
         return "env"
     return None
+
+
+TOOLBOX_TOKEN_SERVICE = "rigel-toolbox-app-token"
+TOOLBOX_TOKEN_ENV = "RIGEL_TOOLBOX_TOKEN"
+
+
+def toolbox_app_token() -> str | None:
+    """Rigel's ToolBox app token (``toolbox token Rigel``): Keychain service
+    ``rigel-toolbox-app-token`` first, then ``RIGEL_TOOLBOX_TOKEN``. It goes on
+    the MCP connection and the approval stream, and nowhere else: never logged,
+    never in an API response. Not cached when absent, so storing it works
+    after a restart without surprises."""
+    with _LOCK:
+        if _CACHE.get(TOOLBOX_TOKEN_SERVICE):
+            return _CACHE[TOOLBOX_TOKEN_SERVICE]
+        value = _from_keychain(TOOLBOX_TOKEN_SERVICE)
+        if value:
+            _CACHE[TOOLBOX_TOKEN_SERVICE] = value
+            return value
+    return (os.getenv(TOOLBOX_TOKEN_ENV) or "").strip() or None
+
+
+def toolbox_app_token_source() -> str | None:
+    """'keychain', 'env' or None. Never the token itself."""
+    toolbox_app_token()
+    with _LOCK:
+        if _CACHE.get(TOOLBOX_TOKEN_SERVICE):
+            return "keychain"
+    return "env" if (os.getenv(TOOLBOX_TOKEN_ENV) or "").strip() else None
 
 
 def forget() -> None:

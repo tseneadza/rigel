@@ -4,6 +4,14 @@ Read this first at the start of every Rigel session. Newest entry on top.
 
 ---
 
+## ToolBox approval channel (2026-12-06, branch `feature/toolbox-approvals` off `origin/main`, NOT committed)
+
+- WHY: ToolBox no longer forwards approvals as MCP elicitation (it raised NoBackChannelError under MCP 2026-07-28). It pushes them to the calling app over an SSE channel authenticated by an app token. Contract: ToolBox `docs/APPROVALS.md`.
+- DONE (uncommitted): `sidecar/approval_channel.py` (ApprovalListener lifecycle, card/answer/presented/resolved glue); `approvals.py` (channel approvals with a responder, ToolBox verdict decides the status, `close_from_toolbox`, `recently_closed`, `_keyword_decision` now wraps `toolbox_approvals.parse_yes_no` with a local fallback, "read it"); `toolbox_client.py` (Bearer token header; `_on_elicit` and `elicitation_callback` removed); `keychain.py` (`toolbox_app_token`, service `rigel-toolbox-app-token`, env `RIGEL_TOOLBOX_TOKEN`); `app.py` (lifespan starts the channel, `/presented`, `grant_minutes`, `approvals` in `/toolbox/status`, `closed` in `/toolbox/approvals`); desktop card (exact text, countdown, Allow 5/10 min, notices) and Settings line.
+- VERIFIED: sidecar suite 104 -> 167 passed; vitest 9 -> 15 passed; esbuild parses the edited JSX. On the wire: the sidecar's MCP client sends `Authorization: Bearer <token>`, clientInfo `rigel`, `capabilities: {}`.
+- NOT VERIFIED: a real approval end to end against a running ToolBox + the Tauri app (needs a token minted and Rigel restarted). Not built in a browser; the Allow 5/10 buttons and notice reuse the existing card styles and were not looked at on screen.
+- NEXT: (1) merge ToolBox's approval-channel branch; (2) `pip install -e ~/Codehome/ToolBox/clients/python` in `~/Codehome/rigel/.venv` (it currently points at the ToolBox worktree); (3) mint + store the token (docs/features/toolbox.md, "ToolBox approvals"); (4) restart Rigel and run a gated `fs.delete` by click, by voice, and answered on the dashboard.
+
 ## Speaker verification: embedding pipeline verified (2026-11-23 03:00)
 
 - VERIFIED ON MAC: `voice/fbank.rs` matches the Wespeaker reference frontend (max abs diff 0.00013 on Tony's 4.5 s sample). Test: `cargo test voice::fbank::reference -- --ignored`.

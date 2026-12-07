@@ -60,13 +60,21 @@ export const saveToolboxConfig = (config) =>
     method: "POST",
     body: JSON.stringify(config),
   });
-/** Approvals a ToolBox server is waiting on (MCP elicitation). */
+/** Approvals ToolBox is waiting on: {approvals: pending, closed: recently closed, with why}. */
 export const getToolboxApprovals = () => req("/api/rigel/toolbox/approvals");
-export const answerToolboxApproval = (id, decision, via = "click") =>
+/**
+ * Answer by click. `grantMinutes` (5 | 10, approve only) = "allow the same
+ * request for N minutes". Resolves with the approval: read `status`, `outcome`
+ * (ok | too_late | conflict | ...) and `detail`; a ToolBox refusal is not an error.
+ */
+export const answerToolboxApproval = (id, decision, via = "click", grantMinutes = null) =>
   req(`/api/rigel/toolbox/approvals/${id}/answer`, {
     method: "POST",
-    body: JSON.stringify({ decision, via }),
+    body: JSON.stringify({ decision, via, ...(grantMinutes ? { grant_minutes: grantMinutes } : {}) }),
   });
+/** The card is up / being spoken: ToolBox gives a little more time, once. */
+export const presentToolboxApproval = (id) =>
+  req(`/api/rigel/toolbox/approvals/${id}/presented`, { method: "POST", body: "{}" });
 /** Free-form answer (spoken or typed). Returns {decision: approve|decline|unclear|closed, follow_up?}. */
 export const interpretToolboxApproval = (id, text, via = "voice") =>
   req(`/api/rigel/toolbox/approvals/${id}/interpret`, {

@@ -17,6 +17,7 @@ import {
   getToolboxApprovals,
   getToolboxStatus,
   interpretToolboxApproval,
+  presentToolboxApproval,
   getMicWakeWord,
   saveMicWakeWord,
   listConversations,
@@ -95,6 +96,10 @@ export default function App() {
   const [chatsInFlight, setChatsInFlight] = useState(0);
   const [toolboxApprovals, setToolboxApprovals] = useState([]);
   const approvalsRef = useRef([]);
+  // Why a card went away or didn't take an answer ("Too late...", "Answered
+  // on the ToolBox dashboard."), shown briefly in place of the card.
+  const [approvalNotice, setApprovalNotice] = useState(null);
+  const noticeTimerRef = useRef(null);
   const announcedApprovalsRef = useRef(new Set());
   // Spoken-answer status shown on the approval card:
   //   null        not listening (voice off, or answered)
@@ -267,9 +272,16 @@ export default function App() {
     let stopped = false;
     const tick = () =>
       getToolboxApprovals()
-        .then(({ approvals }) => {
+        .then(({ approvals, closed = [] }) => {
           if (stopped) return;
           const hadApprovals = approvalsRef.current.length > 0;
+          const goneIds = approvalsRef.current
+            .filter((o) => !approvals.some((n) => n.id === o.id))
+            .map((o) => o.id);
+          for (const id of goneIds) {
+            const why = closed.find((c) => c.id === id)?.detail;
+            if (why) showApprovalNotice(why);
+          }
           approvalsRef.current = approvals;
           setToolboxApprovals(approvals);
           if (approvals.length === 0) {
@@ -349,8 +361,16 @@ export default function App() {
     }
   }
 
+  function showApprovalNotice(text) {
+    setApprovalNotice(text);
+    clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => setApprovalNotice(null), 8000);
+  }
+
   function announceApproval(a) {
     relistensRef.current = 0;
+    // The card is up now: ToolBox gives a little more time (once).
+    presentToolboxApproval(a.id).catch(() => {});
     askOutLoud(a.spoken);
   }
 
@@ -360,6 +380,8 @@ export default function App() {
       const r = await interpretToolboxApproval(approval.id, text, "voice");
       if (r.decision === "unclear" && r.follow_up) {
         await askOutLoud(r.follow_up);
+      } else if (r.decision === "closed") {
+        if (r.approval?.detail) showApprovalNotice(r.approval.detail);
       } else if (r.decision === "approve" || r.decision === "decline") {
         const left = approvalsRef.current.filter((a) => a.id !== approval.id);
         approvalsRef.current = left;
@@ -371,6 +393,7 @@ export default function App() {
   }
 
   function handleApprovalAnswered(updated) {
+    if (updated.outcome && updated.outcome !== "ok" && updated.detail) showApprovalNotice(updated.detail);
     const left = approvalsRef.current.filter((a) => a.id !== updated.id);
     approvalsRef.current = left;
     setToolboxApprovals(left);
@@ -618,6 +641,7 @@ export default function App() {
           toolboxApprovals={toolboxApprovals}
           approvalVoice={approvalVoice}
           onApprovalAnswered={handleApprovalAnswered}
+          approvalNotice={approvalNotice}
         />
       </footer>
 

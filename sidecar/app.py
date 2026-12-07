@@ -41,7 +41,9 @@ Endpoints (all under /api/rigel):
     GET  /toolbox/approvals       — approvals a ToolBox server is waiting on
                                   (MCP elicitation), for the console card.
                                   Polled while a /chat is in flight.
-    POST /toolbox/approvals/{id}/answer    — {decision: approve|decline, via}.
+    POST /toolbox/approvals/{id}/answer    — {decision: approve|decline, via,
+                                              grant_minutes?: 5|10}.
+    POST /toolbox/approvals/{id}/presented — the card is up / being spoken.
     POST /toolbox/approvals/{id}/interpret — {text, via}: classify a spoken or
                                   typed answer; applies it when clear, else
                                   returns a follow_up question to ask.
@@ -53,18 +55,29 @@ from __future__ import annotations
 
 import logging
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from sidecar import approvals, brain, db, executor, llm_providers, toolbox_client
+from sidecar import approval_channel, approvals, brain, db, executor, llm_providers, toolbox_client
 from sidecar.handlers import menu_actions, registry
 
 RIGEL_PORT = int(os.getenv("RIGEL_PORT", "5140"))
 
-app = FastAPI(title="Rigel Sidecar", version="0.1.0")
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    """Hold ToolBox's approval channel open for as long as the sidecar runs."""
+    _start_approval_channel()
+    try:
+        yield
+    finally:
+        approval_channel.channel().stop()
+
+
+app = FastAPI(title="Rigel Sidecar", version="0.1.0", lifespan=_lifespan)
 
 
 def _setup_approval_audit_log() -> None:
@@ -148,6 +161,7 @@ class ToolBoxConfig(BaseModel):
 class ApprovalAnswer(BaseModel):
     decision: str                 # 'approve' | 'decline'
     via: str = "click"            # 'click' | 'voice' | 'typed'
+    grant_minutes: int | None = None   # 5 | 10: "allow the same request for N minutes" (approve only)
 
 
 class ApprovalUtterance(BaseModel):
@@ -280,6 +294,13 @@ def _toolbox_config() -> dict:
     return {**ToolBoxConfig().model_dump(), **(db.get_setting("toolbox_config") or {})}
 
 
+def _start_approval_channel() -> None:
+    cfg = _toolbox_config()
+    url = cfg.get("url")
+    approval_channel.channel().start(
+        enabled=cfg.get("enabled", True), base_url=toolbox_client.discover_base_url(url) if url else None)
+
+
 @app.get("/api/rigel/settings/toolbox-config")
 def get_toolbox_config() -> dict:
     return _toolbox_config()
@@ -294,6 +315,7 @@ def save_toolbox_config(body: ToolBoxConfig) -> dict:
     cfg = body.model_dump()
     cfg["url"] = (cfg["url"] or "").strip() or None
     db.set_setting("toolbox_config", cfg)
+    _start_approval_channel()
     return {"ok": True}
 
 
@@ -302,6 +324,7 @@ def toolbox_status() -> dict:
     from sidecar import tool_brain
 
     st = toolbox_client.status(_toolbox_config())
+    st["approvals"] = approval_channel.channel().status()
     llm = db.get_setting("llm_config") or {}
     provider = llm.get("provider", "stub")
     if provider == "claude":
@@ -320,7 +343,10 @@ def toolbox_status() -> dict:
 
 @app.get("/api/rigel/toolbox/approvals")
 def toolbox_approvals() -> dict:
-    return {"approvals": approvals.pending()}
+    approval_channel.channel().refresh_deadlines()
+    # "closed" lets the desktop say why a card went away (answered on the
+    # dashboard, expired, ...).
+    return {"approvals": approvals.pending(), "closed": approvals.recently_closed()}
 
 
 def _approval_or_404(approval_id: str) -> approvals.Approval:
@@ -336,10 +362,26 @@ def answer_approval(approval_id: str, body: ApprovalAnswer) -> dict:
         raise HTTPException(status_code=400, detail="decision must be 'approve' or 'decline'")
     if body.via not in ("click", "voice", "typed"):
         raise HTTPException(status_code=400, detail="via must be click, voice or typed")
+    if body.grant_minutes not in (None, 5, 10):
+        raise HTTPException(status_code=400, detail="grant_minutes must be 5 or 10")
+    if body.grant_minutes and body.decision != "approve":
+        raise HTTPException(status_code=400, detail="grant_minutes only applies to approve")
     a = _approval_or_404(approval_id)
-    if not a.resolve(body.decision, body.via):
+    if body.grant_minutes and not a.grantable:
+        raise HTTPException(status_code=400, detail="this approval can't be allowed for a few minutes")
+    if not a.resolve(body.decision, body.via, body.grant_minutes):
         raise HTTPException(status_code=409, detail=f"approval is '{a.status}', not pending")
+    # A ToolBox refusal (too late, already answered...) is not an HTTP error:
+    # the card reads ``outcome`` and ``detail`` from this.
     return a.public()
+
+
+@app.post("/api/rigel/toolbox/approvals/{approval_id}/presented")
+def approval_presented(approval_id: str) -> dict:
+    """The desktop put the card up (and is speaking it): ToolBox adds time, once."""
+    _approval_or_404(approval_id)
+    approval_channel.channel().presented(approval_id)
+    return {"ok": True}
 
 
 @app.post("/api/rigel/toolbox/approvals/{approval_id}/interpret")

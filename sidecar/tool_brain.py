@@ -503,7 +503,9 @@ def _step_sentence(s: ToolStep) -> str:
     name = s.tool.split(".", 1)[-1].replace(".", " ").replace("_", " ")
     via = (s.approval or {}).get("answered_via")
     if s.status == "ok":
-        return f"Done: {name} ran" + (f" after you approved it by {via}." if via else ".")
+        how = {"dashboard": "on the ToolBox dashboard", "grant": "with an earlier \"allow for a few minutes\""}.get(
+            via or "", f"by {via}")
+        return f"Done: {name} ran" + (f" after you approved it {how}." if via else ".")
     if s.status == "declined":
         return f"I didn't run {name}, since it wasn't approved."
     if s.status == "expired":
