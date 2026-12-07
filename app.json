@@ -10,6 +10,7 @@
     "enabled": true,
     "entry": "sidecar/app.py",
     "port": 5140,
+    "health": "/api/rigel/health",
     "framework": "fastapi",
     "requirements": "sidecar/requirements.txt",
     "venv": ".venv",

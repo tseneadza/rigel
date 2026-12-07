@@ -12,6 +12,27 @@ killing it never keeps it down.
 
 Job files live in `~/Library/LaunchAgents/<job>.plist`.
 
+## See them all
+
+```bash
+sidecars   # state, pid, port, health, uptime for every sidecar; exit 1 if any is down
+```
+
+`sidecars` lists every sidecar with its launchd state, pid, port, health and
+uptime. It exits 1 if any sidecar is stopped or failing.
+
+It finds sidecars by convention, with nothing to register: **a sidecar is any
+`~/Library/LaunchAgents/*.sidecar.plist`**. It follows the job's
+`WorkingDirectory` to the app's `app.json`, which supplies:
+
+| `app.json` key | Use | Default |
+|---|---|---|
+| `web.port` | port for the health check | required |
+| `web.sidecar_name` | display name | `id` |
+| `web.health` | health path | `/api/health` |
+
+To add a sidecar, create `com.<app>.sidecar.plist` and it shows up automatically.
+
 ## Commands
 
 They're defined in `~/.config/shell/zsh/30-functions.zsh` (the shared helper `_sc`)
