@@ -44,6 +44,18 @@ _KEEP = 50  # resolved approvals kept around for the desktop to read back
 # decision can always be traced to how it was given (click, voice or typed).
 logger = logging.getLogger("rigel.approvals")
 
+WAITING_TOUCH_ID = "Waiting for Touch ID…"
+CONFIRM_SPOKEN = "Touch the sensor to confirm."
+# Why a yes that Touch ID didn't confirm did not run (ToolBox reason codes).
+UNCONFIRMED_DETAIL = {
+    "touch_id_cancelled": "Touch ID cancelled — not run.",
+    "touch_id_failed": "Touch ID failed — not run.",
+    "touch_id_timeout": "Touch ID timed out — not run.",
+    "touch_id_unavailable": "Touch ID unavailable — not run.",
+    "could_not_confirm": "Couldn't confirm with Touch ID — not run.",
+    "audit_log_unavailable": "ToolBox couldn't write its audit log — not run.",
+}
+
 
 @dataclass
 class Approval:
@@ -53,7 +65,7 @@ class Approval:
     schema: dict
     spoken: str
     created_at: str
-    status: str = "pending"        # pending | approved | declined | expired
+    status: str = "pending"        # pending | confirming | approved | declined | expired | unconfirmed
     answered_via: str | None = None  # click | voice | typed
     detail: str | None = None
     follow_ups: int = 0
@@ -62,12 +74,13 @@ class Approval:
     text_hash: str | None = None
     deadline: float | None = None      # Unix seconds, ToolBox's clock
     grantable: bool = False
-    outcome: str | None = None         # ok | too_late | conflict | mismatch | forbidden | error
+    outcome: str | None = None         # ok | confirming | busy | too_late | conflict | mismatch | forbidden | error
     closed_at: float | None = None     # time.time() when it left "pending"
     full_text: str = ""                # what "read it" speaks
     presented: bool = False
     responder: Callable[[str, str, int | None], str] | None = field(default=None, repr=False)
     _answering: bool = field(default=False, repr=False)
+    _held: dict | None = field(default=None, repr=False)   # a resolved event that raced our own answer
     _event: threading.Event = field(default_factory=threading.Event, repr=False)
 
     def wait(self) -> str:
@@ -102,12 +115,24 @@ class Approval:
         finally:
             self._answering = False
         with _LOCK:
-            if self.status != "pending":      # ToolBox's resolved event got here first
-                return result == "ok"
+            if self.status != "pending":      # ToolBox's confirming/resolved event got here first
+                if self.status == "confirming" and result == "confirming":
+                    self.answered_via = via
+                    held, self._held = self._held, None
+                    if held is not None:
+                        self._apply_resolved(held)
+                        self._event.set()
+                return result in ("ok", "confirming")
             self.outcome = result
             if result == "ok":
                 self.status = "approved" if decision == "approve" else "declined"
                 self.answered_via = via
+            elif result == "confirming":
+                # An approve was taken: ToolBox is showing Touch ID. Not final;
+                # the ``resolved`` event decides (approved, or unconfirmed).
+                self.status = "confirming"
+                self.answered_via = via
+                self.detail = WAITING_TOUCH_ID
             elif result == "too_late":
                 self.status = "expired"
                 self.detail = "Too late: the time ran out, so ToolBox declined it."
@@ -118,47 +143,78 @@ class Approval:
                 self.detail = "The request changed before your answer arrived. Nothing was answered; read the card again."
             elif result == "forbidden":
                 self.detail = "ToolBox refused Rigel's answer (check the app token). You can still answer on the ToolBox dashboard."
+            elif result == "busy":
+                self.detail = "ToolBox is busy right now, so Rigel's answer didn't go through. Try again in a moment."
             else:
                 self.detail = "Couldn't reach ToolBox to send your answer. Try again, or use the ToolBox dashboard."
-            if self.status != "pending":
+            held, self._held = self._held, None
+            if self.status == "confirming" and held is not None:
+                self._apply_resolved(held)         # Touch ID finished before ToolBox's reply reached us
+            if self.status not in ("pending", "confirming"):
                 self.closed_at = time.time()
         logger.info("approval %s answer=%s via=%s result=%s status=%s tool=%s",
                     self.id, decision, via, result, self.status, self.tool)
-        if self.status != "pending":
+        if self.status not in ("pending", "confirming"):
             self._event.set()
         return True
+
+    def mark_confirming(self) -> None:
+        """ToolBox's ``confirming`` event: someone approved (here, or on the
+        dashboard) and Touch ID is up on the Mac. Buttons stay disabled until
+        ``resolved`` says how it ended."""
+        with _LOCK:
+            if self.status != "pending":
+                return
+            self.status = "confirming"
+            self.detail = WAITING_TOUCH_ID
+        logger.info("approval %s confirming (Touch ID) tool=%s", self.id, self.tool)
+
+    def _apply_resolved(self, event: dict) -> None:
+        """Final state from a ``resolved`` event. Caller holds _LOCK."""
+        state = str(event.get("state") or "")
+        by = str(event.get("answered_by") or "")
+        via = str(event.get("via") or "")
+        reason = event.get("reason")
+        was_confirming = self.status == "confirming"
+        if state == "approved":
+            self.status = "approved"
+        elif state == "denied":
+            self.status = "declined"
+        elif state == "unconfirmed":
+            self.status = "unconfirmed"
+        else:
+            self.status = "expired"
+        self.answered_via = via or self.answered_via
+        if state == "unconfirmed":
+            self.detail = UNCONFIRMED_DETAIL.get(str(reason), "Touch ID didn't confirm it — not run.")
+        elif state == "approved" and was_confirming:
+            self.detail = "Approved."
+        elif via == "dashboard":
+            self.detail = "Answered on the ToolBox dashboard."
+        elif via == "grant":
+            self.detail = "Allowed by an earlier \"allow for a few minutes\" choice."
+        elif state == "expired":
+            self.detail = "Expired: no answer in time, so it was declined."
+        elif state == "could_not_ask":
+            self.detail = "ToolBox couldn't ask" + (f": {reason}" if reason else ".")
+        elif state == "cancelled":
+            self.detail = "The call ended" + (f": {reason}" if reason else ".")
+        elif by:
+            self.detail = f"Answered by {by}."
+        self.closed_at = time.time()
 
     def close_from_toolbox(self, event: dict) -> None:
         """ToolBox says this approval is resolved (``resolved`` event): close
         the card, whoever answered. Ignored while our own answer is in flight
         (``resolve`` then finalises it with the same facts)."""
-        state = str(event.get("state") or "")
-        by = str(event.get("answered_by") or "")
-        via = str(event.get("via") or "")
-        reason = event.get("reason")
         with _LOCK:
-            if self.status != "pending" or (self._answering and via == "app"):
+            if self.status not in ("pending", "confirming"):
                 return
-            if state == "approved":
-                self.status = "approved"
-            elif state == "denied":
-                self.status = "declined"
-            else:
-                self.status = "expired"
-            self.answered_via = via or None
-            if via == "dashboard":
-                self.detail = "Answered on the ToolBox dashboard."
-            elif via == "grant":
-                self.detail = "Allowed by an earlier \"allow for a few minutes\" choice."
-            elif state == "expired":
-                self.detail = "Expired: no answer in time, so it was declined."
-            elif state == "could_not_ask":
-                self.detail = "ToolBox couldn't ask" + (f": {reason}" if reason else ".")
-            elif state == "cancelled":
-                self.detail = "The call ended" + (f": {reason}" if reason else ".")
-            elif by:
-                self.detail = f"Answered by {by}."
-            self.closed_at = time.time()
+            if self._answering and str(event.get("via") or "") == "app":
+                self._held = event      # our own answer is in flight: resolve() applies this after it
+                return
+            self._apply_resolved(event)
+        state, via = event.get("state"), event.get("via")
         logger.info("approval %s closed by ToolBox state=%s via=%s tool=%s", self.id, state, via, self.tool)
         self._event.set()
 
@@ -273,6 +329,13 @@ def open_channel_approval(record: dict, responder: Callable[[str, str, int | Non
     return a
 
 
+def confirming_from_event(record: dict) -> Approval | None:
+    a = get(str(record.get("id") or ""))
+    if a is not None:
+        a.mark_confirming()
+    return a
+
+
 def close_from_event(event: dict) -> Approval | None:
     a = get(str(event.get("id") or ""))
     if a is not None:
@@ -296,7 +359,7 @@ def get(approval_id: str) -> Approval | None:
 
 def pending() -> list[dict]:
     with _LOCK:
-        return [_APPROVALS[i].public() for i in _ORDER if _APPROVALS[i].status == "pending"]
+        return [_APPROVALS[i].public() for i in _ORDER if _APPROVALS[i].status in ("pending", "confirming")]
 
 
 def snapshot_ids() -> set[str]:
@@ -463,6 +526,10 @@ def interpret(approval: Approval, text: str, llm_config: dict | None, via: str =
             decision = "unclear"
     if decision in ("approve", "decline"):
         applied = approval.resolve(decision, via)
+        if applied and approval.status == "confirming":
+            # An approve is not final: Touch ID is up on the Mac.
+            return {"decision": "confirming", "status": "confirming", "follow_up": CONFIRM_SPOKEN,
+                    "approval": approval.public()}
         if not applied or approval.status not in ("approved", "declined"):
             if approval.status == "pending":   # ToolBox couldn't take the answer; say so, ask again
                 return {"decision": "unclear", "approval": approval.public(),

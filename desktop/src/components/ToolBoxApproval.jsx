@@ -61,7 +61,8 @@ export default function ToolBoxApproval({ approvals, voiceStatus, onAnswered, no
         </div>
       )}
       {(approvals || []).map((a) => {
-        const left = secondsLeft(a.deadline, now);
+        const confirming = a.status === "confirming";
+        const left = confirming ? null : secondsLeft(a.deadline, now);
         const d = details(a.message);
         return (
           <div key={a.id} className="tb-card" role="alertdialog" aria-label={`Approval needed: ${a.tool}`}>
@@ -81,31 +82,38 @@ export default function ToolBoxApproval({ approvals, voiceStatus, onAnswered, no
               </>
             )}
             <div className="tb-card-said">Rigel said: “{a.spoken}”</div>
+            {confirming && (
+              // An approve was taken; ToolBox is showing Touch ID on the Mac. Not final yet.
+              <div className="tb-confirming" role="status">
+                <span className="tb-spinner" aria-hidden="true" />
+                {a.detail || "Waiting for Touch ID…"}
+              </div>
+            )}
             <div className="tb-btns">
-              <button type="button" className="tb-yes" onClick={() => answer(a, "approve")}>
+              <button type="button" className="tb-yes" disabled={confirming} onClick={() => answer(a, "approve")}>
                 Approve
               </button>
               {a.grantable && (
                 <>
-                  <button type="button" className="tb-yes" onClick={() => answer(a, "approve", 5)}>
+                  <button type="button" className="tb-yes" disabled={confirming} onClick={() => answer(a, "approve", 5)}>
                     Allow 5 min
                   </button>
-                  <button type="button" className="tb-yes" onClick={() => answer(a, "approve", 10)}>
+                  <button type="button" className="tb-yes" disabled={confirming} onClick={() => answer(a, "approve", 10)}>
                     Allow 10 min
                   </button>
                 </>
               )}
-              <button type="button" className="tb-no" onClick={() => answer(a, "decline")}>
+              <button type="button" className="tb-no" disabled={confirming} onClick={() => answer(a, "decline")}>
                 Decline
               </button>
               {left !== null && <span className="tb-voice">{left}s left</span>}
-              {voiceStatus === "listening" && (
+              {!confirming && voiceStatus === "listening" && (
                 <span className="tb-voice">
                   <span className="tb-bars"><i /><i /><i /><i /></span>
                   listening for your answer
                 </span>
               )}
-              {voiceStatus === "click" && (
+              {!confirming && voiceStatus === "click" && (
                 <span className="tb-voice">didn't catch an answer; click to answer</span>
               )}
             </div>

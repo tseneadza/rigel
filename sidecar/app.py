@@ -388,7 +388,7 @@ def approval_presented(approval_id: str) -> dict:
 def interpret_approval(approval_id: str, body: ApprovalUtterance) -> dict:
     a = _approval_or_404(approval_id)
     if a.status != "pending":
-        return {"decision": "closed", "status": a.status, "approval": a.public()}
+        return {"decision": "closed", "status": a.status, "approval": a.public()}   # includes "confirming"
     via = body.via if body.via in ("voice", "typed") else "voice"
     return approvals.interpret(a, body.text, db.get_setting("llm_config"), via=via)
 

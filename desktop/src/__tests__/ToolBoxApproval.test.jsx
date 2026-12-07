@@ -55,4 +55,37 @@ describe("ToolBoxApproval (channel approvals)", () => {
     render(<ToolBoxApproval approvals={[approval({ deadline: Date.now() / 1000 + 30 })]} />);
     expect(screen.getByText(/\d+s left/)).toBeTruthy();
   });
+
+  it("shows a warning badge and disables every button while Touch ID is up", () => {
+    const { container } = render(
+      <ToolBoxApproval approvals={[approval({ status: "confirming", detail: "Waiting for Touch ID…" })]} voiceStatus="listening" />,
+    );
+    expect(screen.getByText("Waiting for Touch ID…")).toBeTruthy();
+    expect(container.querySelector(".tb-confirming")).toBeTruthy();
+    const buttons = container.querySelectorAll(".tb-btns button");
+    expect(buttons.length).toBe(4);
+    buttons.forEach((b) => expect(b.disabled).toBe(true));
+    expect(screen.queryByText(/listening for your answer/)).toBeNull();
+    fireEvent.click(screen.getByText("Approve"));
+    expect(answerToolboxApproval).not.toHaveBeenCalled();
+  });
+
+  it("has no badge and live buttons while pending", () => {
+    const { container } = render(<ToolBoxApproval approvals={[approval()]} />);
+    expect(container.querySelector(".tb-confirming")).toBeNull();
+    container.querySelectorAll(".tb-btns button").forEach((b) => expect(b.disabled).toBe(false));
+  });
+
+  it("hands a confirming answer to the app instead of treating it as a problem", async () => {
+    answerToolboxApproval.mockResolvedValue({ id: "A1", status: "confirming", outcome: "confirming", detail: "Waiting for Touch ID…" });
+    const onAnswered = vi.fn();
+    render(<ToolBoxApproval approvals={[approval()]} onAnswered={onAnswered} />);
+    fireEvent.click(screen.getByText("Approve"));
+    await waitFor(() => expect(onAnswered).toHaveBeenCalledWith(expect.objectContaining({ status: "confirming" })));
+  });
+
+  it("shows the final outcome notice (Touch ID cancelled)", () => {
+    render(<ToolBoxApproval approvals={[]} notice="Touch ID cancelled — not run." />);
+    expect(screen.getByText("Touch ID cancelled — not run.")).toBeTruthy();
+  });
 });

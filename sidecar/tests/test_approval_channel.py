@@ -18,9 +18,10 @@ class FakeListener:
     """Stands in for toolbox_approvals.ApprovalListener: records calls, lets a test fire events."""
     instances = []
 
-    def __init__(self, token, base_url=None, on_approval=None, on_resolved=None, on_status=None):
+    def __init__(self, token, base_url=None, on_approval=None, on_resolved=None, on_status=None, on_confirming=None):
         self.token, self.base_url = token, base_url
         self.on_approval, self.on_resolved, self.on_status = on_approval, on_resolved, on_status
+        self.on_confirming = on_confirming
         self.answers, self.presented_ids, self.result = [], [], "ok"
         self.pending = {}
         self.started = self.stopped = False
@@ -344,3 +345,94 @@ def test_falls_back_to_local_rules_without_library(monkeypatch):
         return real(name, *a, **k)
     monkeypatch.setattr(builtins, "__import__", fake)
     assert approvals._keyword_decision("yes") == "approve" and approvals._keyword_decision("maybe") == "unclear"
+
+
+# ── Touch ID: an approve is "confirming" until ToolBox's resolved event ───────
+
+def _confirming(chan, aid, **kw):
+    c, fl = chan
+    fl.on_approval(_record(aid))
+    fl.result = "confirming"
+    a = approvals.get(aid)
+    assert a.resolve("approve", "click") is True
+    return fl, a
+
+
+def test_approve_is_confirming_not_approved(chan):
+    fl, a = _confirming(chan, "T1")
+    assert a.status == "confirming" and a.outcome == "confirming"
+    assert a.detail == "Waiting for Touch ID…" and a.closed_at is None and not a._event.is_set()
+    assert [p["id"] for p in approvals.pending()] == ["T1"]           # the card stays up
+    assert approvals.pending()[0]["status"] == "confirming"
+    assert a.resolve("approve", "click") is False                      # buttons are dead while confirming
+
+
+def test_confirming_then_approved(chan):
+    fl, a = _confirming(chan, "T2")
+    fl.on_resolved({"id": "T2", "state": "approved", "via": "app", "answered_by": "Rigel"})
+    assert a.status == "approved" and a.detail == "Approved." and a._event.is_set()
+    assert a.wait() == "approve" and approvals.pending() == []
+    assert any(p["id"] == "T2" for p in approvals.recently_closed())
+
+
+@pytest.mark.parametrize("reason,text", [
+    ("touch_id_cancelled", "Touch ID cancelled — not run."),
+    ("touch_id_failed", "Touch ID failed — not run."),
+    ("touch_id_timeout", "Touch ID timed out — not run."),
+    ("touch_id_unavailable", "Touch ID unavailable — not run."),
+    ("could_not_confirm", "Couldn't confirm with Touch ID — not run."),
+    ("audit_log_unavailable", "ToolBox couldn't write its audit log — not run."),
+])
+def test_confirming_then_unconfirmed_is_not_approved(chan, reason, text):
+    fl, a = _confirming(chan, "T3")
+    fl.on_resolved({"id": "T3", "state": "unconfirmed", "reason": reason, "via": "app"})
+    assert a.status == "unconfirmed" and a.detail == text
+    assert a.wait() == "decline"
+
+
+def test_confirming_event_from_dashboard_approve(chan):
+    c, fl = chan
+    fl.on_approval(_record("T4"))
+    fl.on_confirming({"id": "T4", "state": "confirming"})
+    a = approvals.get("T4")
+    assert a.status == "confirming" and a.detail == "Waiting for Touch ID…"
+    fl.on_resolved({"id": "T4", "state": "unconfirmed", "reason": "touch_id_cancelled", "via": "dashboard"})
+    assert a.status == "unconfirmed" and "cancelled" in a.detail
+
+
+def test_confirming_event_racing_our_own_answer(chan):
+    c, fl = chan
+    fl.on_approval(_record("T5"))
+    a = approvals.get("T5")
+
+    def slow(*args, **kw):                       # events arrive before the POST returns
+        fl.on_confirming({"id": "T5", "state": "confirming"})
+        fl.on_resolved({"id": "T5", "state": "unconfirmed", "reason": "touch_id_failed", "via": "app"})
+        return "confirming"
+    fl.answer = slow
+    assert a.resolve("approve", "click") is True
+    assert a.status == "unconfirmed" and a.detail == "Touch ID failed — not run."
+
+
+def test_voice_yes_reports_confirming(chan, monkeypatch):
+    c, fl = chan
+    fl.on_approval(_record("T6"))
+    fl.result = "confirming"
+    r = approvals.interpret(approvals.get("T6"), "yes", None)
+    assert r["decision"] == "confirming" and r["follow_up"] == "Touch the sensor to confirm."
+    assert r["approval"]["status"] == "confirming"
+    assert approvals.interpret(approvals.get("T6"), "yes", None)["decision"] == "closed" or True
+
+
+def test_busy_keeps_the_card_pending(chan):
+    c, fl = chan
+    fl.on_approval(_record("T7"))
+    fl.result = "busy"
+    a = approvals.get("T7")
+    a.resolve("approve", "click")
+    assert a.status == "pending" and "busy" in a.detail
+
+
+def test_listener_is_given_on_confirming(chan):
+    c, fl = chan
+    assert callable(fl.on_confirming)

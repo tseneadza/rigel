@@ -12,6 +12,8 @@ client: the ``toolbox_approvals`` package). This module runs one
   click / voice answer        -> ``answer(id, approve|deny, text_hash, via_hint,
                                  grant_minutes)``; ToolBox's verdict (ok,
                                  too_late, conflict, ...) decides the card
+  confirming event -> an approve was taken, Touch ID is up: the card says
+                     "Waiting for Touch ID…" with its buttons disabled
   resolved event  -> the card closes ("answered on the dashboard", "expired")
 
 Without an app token there is no stream: approvals go to the ToolBox dashboard,
@@ -66,7 +68,8 @@ class ApprovalChannel:
                 return
         self._set("connecting", None)
         listener = factory(token, base_url=base_url, on_approval=self._on_approval,
-                           on_resolved=self._on_resolved, on_status=self._on_status)
+                           on_resolved=self._on_resolved, on_status=self._on_status,
+                           on_confirming=self._on_confirming)
         with self._lock:
             self._listener = listener
         listener.start()
@@ -111,6 +114,9 @@ class ApprovalChannel:
                                    grant_minutes=grant_minutes, via_hint=_VIA.get(via, "click"))
 
         approvals.open_channel_approval(record, responder)
+
+    def _on_confirming(self, record: dict) -> None:
+        approvals.confirming_from_event(record)
 
     def _on_resolved(self, event: dict) -> None:
         approvals.close_from_event(event)
