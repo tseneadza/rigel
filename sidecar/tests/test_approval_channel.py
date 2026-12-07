@@ -430,9 +430,113 @@ def test_busy_keeps_the_card_pending(chan):
     fl.result = "busy"
     a = approvals.get("T7")
     a.resolve("approve", "click")
-    assert a.status == "pending" and "busy" in a.detail
+    assert a.status == "pending" and "Too many requests" in a.detail
 
 
 def test_listener_is_given_on_confirming(chan):
     c, fl = chan
     assert callable(fl.on_confirming)
+
+
+# ── ambiguous approvals, touch_id_busy, 429 retry_after (ToolBox 5b23d53) ──
+
+def _ambiguous(aid="M1", n=3, **kw):
+    r = _record(aid, tool="", ambiguous=n, grantable=False, target=f"osa-system (one of {n} concurrent calls)")
+    r.update(kw)
+    return r
+
+
+def test_ambiguous_approval_shows_server_and_count_never_an_empty_tool(chan):
+    c, fl = chan
+    fl.on_approval(_ambiguous("M1", 3))
+    a = approvals.get("M1")
+    pub = a.public()
+    assert pub["server"] == "osa-system"
+    assert pub["target"] == "osa-system (one of 3 concurrent calls)"
+    assert pub["ambiguous"] == 3 and pub["grantable"] is False
+    assert "undefined" not in str(pub) and not a.tool.endswith(".")
+    assert "one of 3 concurrent calls" in a.spoken
+
+
+def test_ambiguous_can_never_offer_a_grant_even_if_the_record_says_grantable(chan):
+    c, fl = chan
+    fl.on_approval(_ambiguous("M2", 2, grantable=True))
+    assert approvals.get("M2").public()["grantable"] is False
+
+
+def test_no_tool_without_ambiguity_has_no_grant_and_a_plain_target(chan):
+    c, fl = chan
+    fl.on_approval(_record("M3", tool="", grantable=True))
+    pub = approvals.get("M3").public()
+    assert pub["grantable"] is False and pub["target"] == "osa-system"
+
+
+def test_normal_approval_target_is_server_dot_tool(chan):
+    c, fl = chan
+    fl.on_approval(_record("M4"))
+    pub = approvals.get("M4").public()
+    assert pub["target"] == "osa-system.fs.delete" and pub["grantable"] is True and pub["ambiguous"] is None
+
+
+def test_touch_id_busy_is_a_human_message(chan):
+    fl, a = _confirming(chan, "M5")
+    fl.on_resolved({"id": "M5", "state": "unconfirmed", "reason": "touch_id_busy", "via": "app"})
+    assert a.status == "unconfirmed"
+    assert a.detail == "Not approved — another Touch ID request was in progress."
+    assert a.wait() == "decline"
+
+
+def test_429_busy_with_retry_after_stays_pending_and_says_how_long(chan):
+    c, fl = chan
+    fl.on_approval(_record("M6"))
+    fl.result, fl.retry_after = "busy", 7
+    a = approvals.get("M6")
+    a.resolve("approve", "click")
+    assert a.status == "pending"
+    assert a.detail == "Too many requests — try again in 7 seconds."
+    assert a.public()["retry_after"] == 7
+    fl.result = "ok"
+    assert a.resolve("approve", "click") and a.status == "approved"
+
+
+def test_busy_text_forms():
+    assert approvals.busy_text(1) == "Too many requests — try again in 1 second."
+    assert approvals.busy_text(2.1) == "Too many requests — try again in 3 seconds."
+    assert approvals.busy_text(None) == "Too many requests — try again in a moment."
+
+
+def test_voice_busy_follow_up_is_not_doubled(chan):
+    c, fl = chan
+    fl.on_approval(_record("M7"))
+    fl.result, fl.retry_after = "busy", 4
+    r = approvals.interpret(approvals.get("M7"), "yes", None)
+    assert r["decision"] == "unclear"
+    assert r["follow_up"] == "Too many requests — try again in 4 seconds."
+
+
+def test_retry_aware_listener_reads_retry_after_from_a_real_429():
+    import http.server
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            body = b'{"error": "too fast", "retry_after": 6}'
+            self.send_response(429)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    from toolbox_approvals import ApprovalListener
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        lst = approval_channel.retry_aware(ApprovalListener)("tbx_x", base_url="http://127.0.0.1:%d" % srv.server_port)
+        assert lst.answer("id1", "approve", "h", via_hint="click") == "busy"
+        assert lst.retry_after == 6
+    finally:
+        srv.shutdown()

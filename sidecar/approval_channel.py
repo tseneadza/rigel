@@ -21,8 +21,11 @@ and ``status()`` says so (shown in Settings -> ToolBox).
 """
 from __future__ import annotations
 
+import http.client
+import json
 import logging
 import threading
+import urllib.parse
 from typing import Any, Callable
 
 from sidecar import approvals, keychain
@@ -33,6 +36,47 @@ NO_TOKEN_HELP = ("No ToolBox app token is set, so approvals go to the ToolBox da
                  "Run `toolbox token Rigel` and store it in the Keychain (see docs/features/toolbox.md).")
 
 _VIA = {"click": "click", "voice": "voice", "typed": "text", "text": "text"}
+
+
+def retry_aware(base: type) -> type:
+    """``base`` (the library's ApprovalListener) that also keeps the 429 body's
+    ``retry_after`` (toolbox_approvals 0.2.0 only returns "busy"). Read it
+    right after ``answer()`` as ``listener.retry_after``."""
+    codes = {200: "ok", 202: "confirming", 410: "too_late", 409: "conflict", 422: "mismatch",
+             403: "forbidden", 401: "forbidden", 429: "busy"}
+
+    class RetryAware(base):  # type: ignore[misc, valid-type]
+        _tl = threading.local()
+
+        @property
+        def retry_after(self):
+            return getattr(self._tl, "value", None)
+
+        def _post(self, path, body):
+            self._tl.value = None
+            u = urllib.parse.urlsplit(self.base_url)
+            conn = http.client.HTTPConnection(u.hostname or "127.0.0.1", u.port or 80,
+                                              timeout=self.request_timeout_s)
+            try:
+                conn.request("POST", path, body=json.dumps(body).encode("utf-8"),
+                             headers={"Authorization": "Bearer " + self.token,
+                                      "Content-Type": "application/json"})
+                resp = conn.getresponse()
+                raw, status = resp.read(4000), resp.status
+                if status == 429:
+                    try:
+                        value = json.loads(raw.decode("utf-8", "replace")).get("retry_after")
+                    except (ValueError, AttributeError):
+                        value = None
+                    self._tl.value = value if value is not None else resp.getheader("Retry-After")
+            except (OSError, http.client.HTTPException) as e:
+                logger.warning("ToolBox approval request failed: %s", e)
+                return "error"
+            finally:
+                conn.close()
+            return codes.get(status, "error")
+
+    return RetryAware
 
 
 class ApprovalChannel:
@@ -60,7 +104,8 @@ class ApprovalChannel:
         factory = self._factory
         if factory is None:
             try:
-                from toolbox_approvals import ApprovalListener as factory
+                from toolbox_approvals import ApprovalListener
+                factory = retry_aware(ApprovalListener)
             except ImportError:
                 msg = "The toolbox_approvals library isn't installed (pip install -r sidecar/requirements.txt)."
                 logger.error(msg)
@@ -110,8 +155,13 @@ class ApprovalChannel:
             listener = self._listener
             if listener is None:
                 return "error"
-            return listener.answer(aid, "approve" if decision == "approve" else "deny", text_hash,
-                                   grant_minutes=grant_minutes, via_hint=_VIA.get(via, "click"))
+            result = listener.answer(aid, "approve" if decision == "approve" else "deny", text_hash,
+                                     grant_minutes=grant_minutes, via_hint=_VIA.get(via, "click"))
+            if result == "busy":   # 429: keep how long ToolBox wants us to wait (the card says it)
+                a = approvals.get(aid)
+                if a is not None:
+                    a.retry_after = getattr(listener, "retry_after", None)
+            return result
 
         approvals.open_channel_approval(record, responder)
 

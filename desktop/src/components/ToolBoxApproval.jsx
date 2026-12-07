@@ -64,10 +64,12 @@ export default function ToolBoxApproval({ approvals, voiceStatus, onAnswered, no
         const confirming = a.status === "confirming";
         const left = confirming ? null : secondsLeft(a.deadline, now);
         const d = details(a.message);
+        const target = a.target || a.tool;                       // ambiguous: "server (one of N concurrent calls)", never an empty tool
+        const canGrant = a.grantable && !a.ambiguous && !!a.tool;   // no grant for "one of N concurrent calls"
         return (
-          <div key={a.id} className="tb-card" role="alertdialog" aria-label={`Approval needed: ${a.tool}`}>
+          <div key={a.id} className="tb-card" role="alertdialog" aria-label={`Approval needed: ${target}`}>
             <div className="tb-card-hd">
-              <span>⚠ Approval needed · {a.server}</span>
+              <span>⚠ Approval needed · {a.ambiguous ? target : a.server}</span>
               {!a.remote && d.risk && <span className="tb-risk">{d.risk}</span>}
             </div>
             {a.remote ? (
@@ -93,7 +95,7 @@ export default function ToolBoxApproval({ approvals, voiceStatus, onAnswered, no
               <button type="button" className="tb-yes" disabled={confirming} onClick={() => answer(a, "approve")}>
                 Approve
               </button>
-              {a.grantable && (
+              {canGrant && (
                 <>
                   <button type="button" className="tb-yes" disabled={confirming} onClick={() => answer(a, "approve", 5)}>
                     Allow 5 min

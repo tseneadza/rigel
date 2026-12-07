@@ -88,4 +88,38 @@ describe("ToolBoxApproval (channel approvals)", () => {
     render(<ToolBoxApproval approvals={[]} notice="Touch ID cancelled — not run." />);
     expect(screen.getByText("Touch ID cancelled — not run.")).toBeTruthy();
   });
+  it("shows server and 'one of N concurrent calls' for an ambiguous approval, with no grant buttons", () => {
+    const { container } = render(
+      <ToolBoxApproval approvals={[approval({
+        tool: "osa-system", target: "osa-system (one of 3 concurrent calls)", ambiguous: 3, grantable: true,
+      })]} />,
+    );
+    const head = container.querySelector(".tb-card-hd").textContent;
+    expect(head).toContain("osa-system (one of 3 concurrent calls)");
+    expect(container.textContent).not.toMatch(/undefined|osa-system\.\s/);
+    expect(screen.queryByText("Allow 5 min")).toBeNull();
+    expect(screen.queryByText("Allow 10 min")).toBeNull();
+    expect(screen.getByText("Approve")).toBeTruthy();
+    expect(container.querySelector("[role=alertdialog]").getAttribute("aria-label"))
+      .toBe("Approval needed: osa-system (one of 3 concurrent calls)");
+  });
+
+  it("an empty tool without ambiguity is still never shown as undefined or blank", () => {
+    const { container } = render(<ToolBoxApproval approvals={[approval({ tool: "", target: "osa-system", grantable: false })]} />);
+    expect(container.textContent).not.toMatch(/undefined/);
+    expect(container.querySelector("[role=alertdialog]").getAttribute("aria-label")).toBe("Approval needed: osa-system");
+  });
+
+  it("a 429 keeps the card pending and shows 'Too many requests — try again in N seconds'", async () => {
+    answerToolboxApproval.mockResolvedValue({
+      id: "A1", status: "pending", outcome: "busy", retry_after: 7,
+      detail: "Too many requests — try again in 7 seconds.",
+    });
+    const onAnswered = vi.fn();
+    render(<ToolBoxApproval approvals={[approval()]} onAnswered={onAnswered} />);
+    fireEvent.click(screen.getByText("Approve"));
+    await screen.findByText("Too many requests — try again in 7 seconds.");
+    expect(onAnswered).not.toHaveBeenCalled();
+    expect(screen.getByText("Approve").disabled).toBe(false);   // still pending: can try again
+  });
 });

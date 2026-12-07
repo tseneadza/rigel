@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import threading
 import time
@@ -52,9 +53,27 @@ UNCONFIRMED_DETAIL = {
     "touch_id_failed": "Touch ID failed — not run.",
     "touch_id_timeout": "Touch ID timed out — not run.",
     "touch_id_unavailable": "Touch ID unavailable — not run.",
+    "touch_id_busy": "Not approved — another Touch ID request was in progress.",
     "could_not_confirm": "Couldn't confirm with Touch ID — not run.",
     "audit_log_unavailable": "ToolBox couldn't write its audit log — not run.",
 }
+
+
+def busy_text(retry_after: object = None) -> str:
+    """A 429 from ToolBox (approves of unverified approvals are rate-limited)."""
+    try:
+        n = max(1, math.ceil(float(retry_after)))   # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return "Too many requests — try again in a moment."
+    return f"Too many requests — try again in {n} second{'' if n == 1 else 's'}."
+
+
+def display_target(server: str, tool: str, ambiguous: int | None) -> str:
+    """What the card and the voice call the thing asking. An ambiguous
+    approval (one of N concurrent calls) has no tool: never 'server.'."""
+    if ambiguous:
+        return f"{server or 'ToolBox'} (one of {ambiguous} concurrent calls)"
+    return f"{server}.{tool}" if server and tool else (server or tool or "ToolBox")
 
 
 @dataclass
@@ -78,6 +97,9 @@ class Approval:
     closed_at: float | None = None     # time.time() when it left "pending"
     full_text: str = ""                # what "read it" speaks
     presented: bool = False
+    server: str = ""                   # the server that asked (empty tool means ambiguous or unknown)
+    ambiguous: int | None = None       # N when one of N concurrent calls asked and ToolBox can't tell which
+    retry_after: float | None = None   # seconds, from a 429 (busy)
     responder: Callable[[str, str, int | None], str] | None = field(default=None, repr=False)
     _answering: bool = field(default=False, repr=False)
     _held: dict | None = field(default=None, repr=False)   # a resolved event that raced our own answer
@@ -144,7 +166,7 @@ class Approval:
             elif result == "forbidden":
                 self.detail = "ToolBox refused Rigel's answer (check the app token). You can still answer on the ToolBox dashboard."
             elif result == "busy":
-                self.detail = "ToolBox is busy right now, so Rigel's answer didn't go through. Try again in a moment."
+                self.detail = busy_text(self.retry_after)
             else:
                 self.detail = "Couldn't reach ToolBox to send your answer. Try again, or use the ToolBox dashboard."
             held, self._held = self._held, None
@@ -232,7 +254,11 @@ class Approval:
         return {
             "id": self.id,
             "tool": self.tool,
-            "server": self.tool.split(".", 1)[0],
+            "server": self.server or self.tool.split(".", 1)[0],
+            "target": display_target(self.server or self.tool.split(".", 1)[0],
+                                     self.tool.split(".", 1)[1] if "." in self.tool else "", self.ambiguous),
+            "ambiguous": self.ambiguous,
+            "retry_after": self.retry_after,
             "message": self.message,
             "spoken": self.spoken,
             "created_at": self.created_at,
@@ -310,17 +336,26 @@ def open_channel_approval(record: dict, responder: Callable[[str, str, int | Non
     message = str(record.get("message") or "")
     server, tool = str(record.get("server") or ""), str(record.get("tool") or "")
     spoken_core, is_full = summarize_for_voice(message)
-    spoken = f"I need your OK. {spoken_core}" + (" Should I go ahead?" if is_full else "")
+    try:
+        ambiguous = int(record.get("ambiguous") or 0) or None
+    except (TypeError, ValueError):
+        ambiguous = None
+    if ambiguous:
+        tool = ""     # ToolBox can't tell which call asked: never name one
+    who = f" This is from {display_target(server, tool, ambiguous)}." if ambiguous else ""
+    spoken = f"I need your OK.{who} {spoken_core}" + (" Should I go ahead?" if is_full else "")
     a = Approval(
         id=aid,
-        tool=f"{server}.{tool}" if server else tool,
+        tool=f"{server}.{tool}" if server and tool else (server or tool),
         message=message,
         schema=record.get("schema") or {},
         spoken=spoken,
         created_at=datetime.now(timezone.utc).isoformat(),
         text_hash=record.get("text_hash"),
         deadline=record.get("deadline"),
-        grantable=bool(record.get("grantable")),
+        grantable=bool(record.get("grantable")) and not ambiguous and bool(tool),
+        server=server,
+        ambiguous=ambiguous,
         full_text=" ".join(message.split()),
         responder=responder,
     )
@@ -533,7 +568,8 @@ def interpret(approval: Approval, text: str, llm_config: dict | None, via: str =
         if not applied or approval.status not in ("approved", "declined"):
             if approval.status == "pending":   # ToolBox couldn't take the answer; say so, ask again
                 return {"decision": "unclear", "approval": approval.public(),
-                        "follow_up": (approval.detail or "I couldn't send that answer.") + " Please try again."}
+                        "follow_up": (approval.detail or "I couldn't send that answer.")
+                                     + ("" if approval.outcome == "busy" else " Please try again.")}
             return {"decision": "closed", "status": approval.status, "approval": approval.public()}
         return {"decision": decision, "status": approval.status, "approval": approval.public()}
     approval.follow_ups += 1
