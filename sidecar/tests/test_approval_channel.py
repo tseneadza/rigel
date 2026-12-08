@@ -23,6 +23,7 @@ class FakeListener:
         self.on_approval, self.on_resolved, self.on_status = on_approval, on_resolved, on_status
         self.on_confirming = on_confirming
         self.answers, self.presented_ids, self.result = [], [], "ok"
+        self.retry_after = None
         self.pending = {}
         self.started = self.stopped = False
         FakeListener.instances.append(self)
@@ -37,6 +38,10 @@ class FakeListener:
     def answer(self, aid, decision, text_hash, grant_minutes=None, via_hint=None):
         self.answers.append((aid, decision, text_hash, grant_minutes, via_hint))
         return self.result
+
+    def answer_detail(self, *a, **k):
+        res = self.answer(*a, **k)
+        return res, (self.retry_after if res == "busy" else None)
 
     def presented(self, aid):
         self.presented_ids.append(aid)
@@ -514,7 +519,7 @@ def test_voice_busy_follow_up_is_not_doubled(chan):
     assert r["follow_up"] == "Too many requests — try again in 4 seconds."
 
 
-def test_retry_aware_listener_reads_retry_after_from_a_real_429():
+def test_library_listener_reads_retry_after_from_a_real_429():
     import http.server
     import threading
 
@@ -535,8 +540,7 @@ def test_retry_aware_listener_reads_retry_after_from_a_real_429():
     srv = http.server.HTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        lst = approval_channel.retry_aware(ApprovalListener)("tbx_x", base_url="http://127.0.0.1:%d" % srv.server_port)
-        assert lst.answer("id1", "approve", "h", via_hint="click") == "busy"
-        assert lst.retry_after == 6
+        lst = ApprovalListener("tbx_x", base_url="http://127.0.0.1:%d" % srv.server_port)
+        assert lst.answer_detail("id1", "approve", "h", via_hint="click") == ("busy", 6.0)
     finally:
         srv.shutdown()
