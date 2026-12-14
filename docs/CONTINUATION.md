@@ -4,6 +4,18 @@ Read this first at the start of every Rigel session. Newest entry on top.
 
 ---
 
+## Brain-down notice instead of silent stub fallback (2026-12-14)
+
+- CAUSE (reproduced live on `POST /api/rigel/chat`): the Anthropic key hit its account usage limit (400, "regain access on 2027-01-01"). Both the tool brain and `claude_respond` failed, and `brain._respond_via_provider` fell back to `_stub_respond`, so every turn said "Nothing to act on there". The warning only reached the sidecar's Python log, which isn't in `Rigel.log`.
+- FIX on branch `fix/brain-fallback-notice` (worktree `upbeat-fermat-94be5b`), UNCOMMITTED: `_respond_via_provider` keeps the `LLMError`; `_error_message` pulls the API's one-line message from `err.__cause__.body`; `_brain_down_notice` turns it into "My Claude brain is offline: <message>. I can still open and close apps and handle files." (Ollama gets a fixed sentence, no URL read aloud). Stub command detection still runs and the notice is prefixed.
+- TESTS: `sidecar/tests/test_brain_fallback.py` (5 tests; the fake Anthropic client raises a real `BadRequestError`). Full suite: 109 passed (`~/Codehome/rigel/.venv/bin/python -m pytest sidecar/tests -q`); ruff clean.
+- REVIEWED: `/age` (inline, no sub-agents) found 3 lows; `/cure` applied two (non-API errors drop the "Claude …:" log label; Ollama-down test). Deferred: a UI brain-status indicator (needs a mockup). Reports in `.cheese/age/` and `.cheese/cure/` (not gitignored; don't commit them).
+- FIXED (UNCOMMITTED, after commit `ec7aed6`): with no Keychain/env key the SDK falls back to `~/.config/anthropic/credentials/default.json` and raised `WorkloadIdentityError` (an `AnthropicError`, not `APIError`/`TypeError`), which escaped all four Claude call sites and failed the turn. Each now ends with `except anthropic.AnthropicError` → `LLMError` (`claude_respond`, `claude_app_action`, `claude_json`, `tool_brain._claude_loop`). Tests: 2 more in `test_brain_fallback.py`; suite 111 passed, ruff clean. Verified with the real SDK and the Keychain lookup stubbed to `None`: both brain paths reply "My Claude brain is offline: credentials file for profile 'default' … must include 'refresh_token': <path>" instead of raising. Known rough edge: that SDK message is long and includes a file path when spoken.
+- VERIFIED on the real chat path: worktree sidecar on port 5141 with a copy of `~/.rigel/rigel.db`, real Anthropic call: reply is the new notice. NOT verified in the installed `/Applications/Rigel.app` (needs a rebuild + install).
+- Next: Tony reviews, `/age`, commit; raise the API limit at console.anthropic.com or switch the provider to Ollama to get Rigel answering again.
+
+---
+
 ## Speaker verification: embedding pipeline verified (2026-11-23 03:00)
 
 - VERIFIED ON MAC: `voice/fbank.rs` matches the Wespeaker reference frontend (max abs diff 0.00013 on Tony's 4.5 s sample). Test: `cargo test voice::fbank::reference -- --ignored`.
