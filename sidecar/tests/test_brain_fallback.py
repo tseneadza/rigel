@@ -5,8 +5,11 @@ import urllib.error
 
 import anthropic
 import httpx
+import pytest
+from anthropic.lib.credentials._workload import WorkloadIdentityError
 
 from sidecar import brain, llm_providers, toolbox_client
+from sidecar.handlers import registry
 
 LLM = {"provider": "claude", "claude_model": "claude-haiku-4-5"}
 LIMIT_MSG = ("You have reached your specified API usage limits. "
@@ -67,6 +70,38 @@ def test_ollama_down_reply_has_no_url(monkeypatch):
     out = brain.respond_with_tools("hello", llm, {"enabled": False})
     assert out["reply"].startswith("My Ollama brain isn't responding")
     assert "http" not in out["reply"]
+
+
+class _NoCredentialsMessages:
+    """No Keychain key and no env key: the SDK falls back to a credentials
+    profile and raises WorkloadIdentityError (an AnthropicError that is
+    neither APIError nor TypeError; observed 2026-12-14)."""
+    def create(self, **kwargs):
+        raise WorkloadIdentityError(
+            "credentials file for profile 'default' (authentication.type 'user_oauth' "
+            "with client_id) must include 'refresh_token'")
+
+
+class _NoCredentialsClient:
+    messages = _NoCredentialsMessages()
+
+
+def test_missing_credentials_fall_back_instead_of_raising(monkeypatch):
+    monkeypatch.setattr(llm_providers, "anthropic_client", lambda: _NoCredentialsClient())
+    monkeypatch.setattr(toolbox_client, "client", lambda: _UpToolBox())
+    out = brain.respond_with_tools("hello", LLM, {"enabled": True})
+    assert out["reply"].startswith("My Claude brain is offline:")
+    assert "refresh_token" in out["reply"]
+
+
+def test_every_claude_call_wraps_sdk_errors(monkeypatch):
+    monkeypatch.setattr(llm_providers, "anthropic_client", lambda: _NoCredentialsClient())
+    handler = registry.match("new tab in Chrome")
+    assert handler is not None
+    for call in (lambda: llm_providers.claude_app_action("new tab in Chrome", "claude-haiku-4-5", handler),
+                 lambda: llm_providers.claude_json("hi", "claude-haiku-4-5", {"type": "object"})):
+        with pytest.raises(llm_providers.LLMError):
+            call()
 
 
 def test_stub_provider_reply_unchanged():
