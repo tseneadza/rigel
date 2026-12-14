@@ -4,6 +4,18 @@ Read this first at the start of every Rigel session. Newest entry on top.
 
 ---
 
+## Brain-down notice instead of silent stub fallback (2026-12-14)
+
+- CAUSE (reproduced live on `POST /api/rigel/chat`): the Anthropic key hit its account usage limit (400, "regain access on 2027-01-01"). Both the tool brain and `claude_respond` failed, and `brain._respond_via_provider` fell back to `_stub_respond`, so every turn said "Nothing to act on there". The warning only reached the sidecar's Python log, which isn't in `Rigel.log`.
+- FIX on branch `fix/brain-fallback-notice` (worktree `upbeat-fermat-94be5b`), UNCOMMITTED: `_respond_via_provider` keeps the `LLMError`; `_error_message` pulls the API's one-line message from `err.__cause__.body`; `_brain_down_notice` turns it into "My Claude brain is offline: <message>. I can still open and close apps and handle files." (Ollama gets a fixed sentence, no URL read aloud). Stub command detection still runs and the notice is prefixed.
+- TESTS: `sidecar/tests/test_brain_fallback.py` (5 tests; the fake Anthropic client raises a real `BadRequestError`). Full suite: 109 passed (`~/Codehome/rigel/.venv/bin/python -m pytest sidecar/tests -q`); ruff clean.
+- REVIEWED: `/age` (inline, no sub-agents) found 3 lows; `/cure` applied two (non-API errors drop the "Claude …:" log label; Ollama-down test). Deferred: a UI brain-status indicator (needs a mockup). Reports in `.cheese/age/` and `.cheese/cure/` (not gitignored; don't commit them).
+- FIXED (UNCOMMITTED, after commit `ec7aed6`): with no Keychain/env key the SDK falls back to `~/.config/anthropic/credentials/default.json` and raised `WorkloadIdentityError` (an `AnthropicError`, not `APIError`/`TypeError`), which escaped all four Claude call sites and failed the turn. Each now ends with `except anthropic.AnthropicError` → `LLMError` (`claude_respond`, `claude_app_action`, `claude_json`, `tool_brain._claude_loop`). Tests: 2 more in `test_brain_fallback.py`; suite 111 passed, ruff clean. Verified with the real SDK and the Keychain lookup stubbed to `None`: both brain paths reply "My Claude brain is offline: credentials file for profile 'default' … must include 'refresh_token': <path>" instead of raising. Known rough edge: that SDK message is long and includes a file path when spoken.
+- VERIFIED on the real chat path: worktree sidecar on port 5141 with a copy of `~/.rigel/rigel.db`, real Anthropic call: reply is the new notice. NOT verified in the installed `/Applications/Rigel.app` (needs a rebuild + install).
+- Next: Tony reviews, `/age`, commit; raise the API limit at console.anthropic.com or switch the provider to Ollama to get Rigel answering again.
+
+---
+
 ## Toolbox view embed VERIFIED in the app + "Open in ToolBox" links (2026-11-26, ~01:10)
 
 **Branch:** `feature/rigel-live-embed` · committed at the end of this session (see git log).
@@ -148,6 +160,79 @@ Read this first at the start of every Rigel session. Newest entry on top.
 - Next steps: (1) Tony runs `npm test` and `npx vite build` on the Mac; (2) Tony supplies the `/status` sample; (3) write the `server_rows` adapter and its sidecar test; (4) confirm the two defaults above; (5) verify on the Mac with ToolBox running and one server stopped, toggle 2D/3D, and force the 3D fallback; (6) commit when Tony asks.
 
 ---
+
+## Speaker verification: embedding pipeline verified (2026-11-23 03:00)
+
+- VERIFIED ON MAC: `voice/fbank.rs` matches the Wespeaker reference frontend (max abs diff 0.00013 on Tony's 4.5 s sample). Test: `cargo test voice::fbank::reference -- --ignored`.
+- VERIFIED ON MAC: `voice/embedding.rs` (`SpeakerEncoder`) loads the pinned model (checksum checked first) and returns 192 numbers matching `tools/speaker_ref_check.py` (max abs diff 0.000007). Test: `cargo test voice::embedding -- --ignored`.
+- Model: Wespeaker `voxceleb_ECAPA512_LM.onnx`, licence CC-BY-4.0. Attribution kept in `voice/model.rs`. Downloaded to `~/Library/Application Support/com.tonyseneadza.rigel/models/`.
+- Not done: no matching logic yet wired to the listener; no enrollment flow; no threshold tuning (`DEFAULT_THRESHOLD = 0.5` still placeholder).
+- Open: sidecar-to-listener profile transport. Threshold tuning needs enrolled clips plus TV-audio clips.
+- Next steps: (1) decide profile transport; (2) enrollment: record 3 clips with the v12 flow, compute embeddings, store in `voice_profiles`; (3) tune threshold on your own clips and TV clips; (4) gate the listener.
+
+---
+
+## Speaker verification: groundwork committed, ort added (2026-11-23 02:00)
+
+- COMMITTED `a832e9b` on `feature/speaker-verification`: voice_profiles table + helpers + tests, `speaker.rs` + six tests, mockups v11/v12, spec draft, this doc. Not pushed by the sandbox: run `git push -u origin feature/speaker-verification` on the Mac after clearing `.git/HEAD.lock` (left by an interrupted commit).
+- Tony's `cargo test` (Mac): 19 passed, 0 failed, 4 ignored (live audio/TTS). The 4 dead-code warnings on `speaker.rs` are expected until the listener calls it.
+- ADDED, UNCOMMITTED: `ort = "=2.0.0-rc.13"` in `desktop/src-tauri/Cargo.toml` (newest published line; 2.0 is still a release candidate, so the exact pin is intentional). Tony ran `cargo build` and `cargo test` on the Mac: all passed (2026-11-23 02:04).
+- NOT DONE, blocked: model loader. Needs the ECAPA-TDNN ONNX file and its SHA-256, which the sandbox cannot download or verify. Do not write a checksum from memory.
+- OPEN: sidecar-to-listener profile transport design (confirm before wiring).
+- Next steps: (1) Tony supplies or approves the model source and checksum; (2) Tony builds on Mac and reports; (3) write loader + tests; (4) wire `is_enrolled_voice` into the listener only after threshold tuning plan is agreed.
+
+---
+
+## Speaker verification: build started (2026-11-23 01:50, branch `feature/speaker-verification` off main)
+
+- Approved by Tony: mockups v11 (settings) and v12 (enrollment) in `docs/mockups/`, decisions in `docs/specs/speaker-verification-and-settings-DRAFT.md`. Model download OK (ECAPA-TDNN ONNX, about 83 MB, first run).
+- DONE (uncommitted): `sidecar/db.py` `voice_profiles` table (new table only, no backup needed) with `save_voice_profile`, `get_voice_profile`, `delete_voice_profile`. Tests `sidecar/tests/test_db_voice_profile.py`: 8 pass, plus the 6 conversation tests (14 total).
+- DONE (uncommitted): `desktop/src-tauri/src/voice/speaker.rs`: cosine, best score over enrolled vectors, `is_enrolled_voice` (fails closed with no profile). `DEFAULT_THRESHOLD = 0.5` is a PLACEHOLDER until tuned. Six unit tests. Registered in `voice/mod.rs`. NOT compiled here: run `cargo test` on the Mac.
+- Note: `stt.rs` on this branch was restored to `main` (the vocabulary change lives on `feature/stt-vocabulary`, commit 0ec87f9).
+- Chose to proceed with the plan as written (sidecar sends the profile to the listener). Not yet built.
+- NEXT (needs the Mac for Rust builds): (1) model loader in `desktop/src-tauri` via ONNX Runtime with checksum check; (2) embedding + match against the stored profile; (3) gate the listener and approvals on the match (drop non-matching transcripts before wake word or approval); (4) enrollment UI (v12) and settings UI (v11); (5) measure false accept/reject on Tony's recorded clips, including TV, then set the default threshold.
+- Open design question for step 1: the profile lives in the sidecar DB, but matching runs in the Rust listener. Plan: sidecar serves the profile to the listener at start-up and after enrollment. Confirm before building.
+
+## Speech-to-text: vocabulary hint + term fixes (2026-11-23, NOT committed, NOT on a branch yet)
+
+- `desktop/src-tauri/src/voice/stt.rs`: Whisper initial prompt (`VOCAB_PROMPT`: Rigel, ToolBox, Codehome, Obsidian, scratch.txt, Tony Seneadza) and `fix_terms()`: exact whole-word fixes for observed mishearings ("Rigio", "Rigero", "rogeridol", "scratch.tit"). Unit tests added to the existing `tests` module.
+- Not compiled or run. Run `cargo test` in `desktop/src-tauri` on the Mac, then test with the live mic.
+- Git on this machine is blocked by stale lock files (`.git/index.lock`, `.git/HEAD.lock`). A leftover `.git/stale-index-lock-0600` was moved aside by hand. On the Mac, with no git running, delete the lock files, then create `feature/stt-vocabulary` from `origin/main` and commit this change.
+
+## Voice approval fix: grunts must never approve (2026-11-23, branch `fix/voice-approval-noise`)
+
+**Branch:** `fix/voice-approval-noise` (from `ec50782`) · **Not committed yet**. Commit when Tony asks.
+
+**What happened (live, 00:24 local):** Tony asked "Use the toolbox to delete the scratch.txt file in my Rigio folder." The approval card then listened without a wake word and got four transcripts: "♪ Scenes from a house ♪ Eh.", "Here we go. Ugh.", "Goodbye, wow.", and "Mm-hmm" (no-speech probability 0.55). Tony was only grunting, but the last one was treated as "approved by voice" and scratch.txt was deleted. Tony did not click or say yes. The card never showed "click to answer".
+
+**Cause (inferred; the log doesn't record the classifier's output):** `interpret()` in `sidecar/approvals.py` sends any unclear answer to the language model. Approvals use the same `llm_config` as the brain (saved brain: Ollama `minimax-h3-prompt-enhancer`, which the handoff describes as not a tool-use model). That model said "approve" for a grunt.
+
+**Fix (in `sidecar/approvals.py`):**
+- `_is_filler()`: grunts and hums ("mm", "hmm", "uh huh", "ugh", "huh") never reach the model and return `unclear`.
+- A model "approve" is accepted only when the answer starts with a clear yes word (`_clear_yes_start`), with no negation and no hedge. Otherwise it is downgraded to `unclear`.
+- Keyword "approve" and "decline" logic is unchanged. A long, clear yes still goes to the model, as before.
+
+**Verified:**
+- `sidecar/tests/test_approvals.py`: 56 pass on the Linux VM (pytest installed into `~/pytest-lib`, stdlib-only code). 14 of the new or changed tests fail on the old `HEAD` code, so they do catch this bug.
+- Not run: the rest of the sidecar test suite (FastAPI and anthropic not installed here). Run `.venv/bin/python -m pytest` on the Mac before committing.
+- **Not verified live.** Needs a retest with the TV muted.
+
+**Known gaps (not fixed):**
+1. A keyword yes from TV dialogue can still approve. Fixing this means gating listen-once transcripts on the speech-to-text no-speech probability in the Rust listener. That is a separate change.
+2. `.claude/skills/approval-gate-validation` describes a Rust layout (`src/approval/gates.toml`, `engine.rs`) that doesn't exist in Rigel. The skill needs rewriting for the Python sidecar.
+3. Speech-to-text hears "Rigel" as "Rigio" and "Rigero". Voice-pipeline work.
+4. The speech threshold can stay high for minutes after a loud noise (rms spike near 00:14 raised it from 0.003 to about 0.03).
+
+**Update 2026-11-23 00:45 local:**
+- The second deletion at 00:41 was approved by Tony's click on Approve. The first request timed out without approval, which is correct. The earlier 00:24 deletion was a voice approval from a grunt, which the fix addresses.
+- Added approval audit logging: `sidecar/approvals.py` logs every open, heard transcript (with its keyword decision), approval, decline and expiry with how it was answered. The sidecar writes it to `~/Library/Logs/com.tonyseneadza.rigel/approvals.log` (set up in `sidecar/app.py`). Verified with a temp file. Clicks are logged by the answer endpoint path, not yet checked live.
+- Retry cap decided by Tony (00:55): three empty listens in total, then "click to answer". Changed `MAX_RELISTENS` from 3 to 2 in `desktop/src/App.jsx` (the first listen plus two re-listens). NOT tested: `vite build` and Vitest need the Mac.
+- Log tip: the Python sidecar is not started by the Tauri app, so the approval audit file is the only place its decisions show up.
+
+**Next steps:**
+1. Review `git diff` on `fix/voice-approval-noise`, then run the sidecar suite on the Mac.
+2. Retest with the TV muted. Create a disposable file, then ask for its deletion. Say nothing, or say "no" to decline. Expect follow-up questions, no approval, and the file kept. Watch for the bars and "click to answer", and note the result in this file.
+3. Decide with Tony on gap 1 before anyone relies on voice approvals for deletes.
 
 ## ToolBox follow-up fixes + PR (2026-11-22)
 
