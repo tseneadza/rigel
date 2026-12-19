@@ -4,7 +4,20 @@ Read this first at the start of every Rigel session. Newest entry on top.
 
 ---
 
-## Design system extracted from the desktop app (2026-12-18, branch `claude/admiring-hopper-b9kd70`)
+## Brain-down fix merged to main (2026-12-19)
+
+- MERGED: PR #5 (`fix/brain-fallback-notice`) merged to `main` as `b26ceff` on 2026-12-14. Commits: `ec7aed6` (brain-down notice in place of the stub reply) and `a6e531b` (every Anthropic SDK error, including `WorkloadIdentityError`, wrapped in `LLMError` at all four Claude call sites). `main` head is now `f857a73` (cook skill removed from the project and gitignored).
+- The 2026-12-14 entry below is history: its "UNCOMMITTED" notes are out of date.
+- Still open:
+  1. Rigel is not answering: the Anthropic key is at its usage limit until 2027-01-01. Raise the limit at console.anthropic.com or switch the provider to Ollama.
+  2. NOT verified in the installed `/Applications/Rigel.app`. Rebuild and install from `main`, then send one chat turn and confirm the reply starts with "My Claude brain is offline: ...".
+  3. Rough edge: with no key, the spoken notice is long and reads out a credentials file path. Shorten it.
+  4. Deferred: a UI brain-status indicator. Needs a mockup first.
+- Later the same day: PR #3 (STT vocabulary) and PR #6 (design-system note, below) merged to main. No other PRs open.
+
+---
+
+## Design system extracted from the desktop app (2026-12-18; merged to main via PR #6 on 2026-12-19)
 
 - DONE: created the "Rigel design system" artifact (private to Tony): https://claude.ai/artifact/MwqEqAMNLjfQBAn1Nd5nmn. Built from `desktop/src/styles.css` and `desktop/src/components/*.jsx` at `f857a73`. No repo code changed.
 - Contents: brand-book README (principles: one star `ice-blue`, glass on space, glows not shadows, colour means state, mono for the machine voice); tokens (32 colours in one "Deep space" theme, 14 text styles on system fonts, 10 spacing steps, 8 radii, 6 glows, 2 blurs); 9 component cards (Orb, Brandline, IconButton, ChatConsole, ToolSteps, CommandApproval, ToolBoxApproval, BrainChip, SettingsPanel); the app icon; a cover.
@@ -16,15 +29,15 @@ Read this first at the start of every Rigel session. Newest entry on top.
 
 ---
 
-## Brain-down notice instead of silent stub fallback (2026-12-14)
+## Brain-down notice instead of silent stub fallback (2026-12-14) (MERGED in PR #5, see above)
 
 - CAUSE (reproduced live on `POST /api/rigel/chat`): the Anthropic key hit its account usage limit (400, "regain access on 2027-01-01"). Both the tool brain and `claude_respond` failed, and `brain._respond_via_provider` fell back to `_stub_respond`, so every turn said "Nothing to act on there". The warning only reached the sidecar's Python log, which isn't in `Rigel.log`.
-- FIX on branch `fix/brain-fallback-notice` (worktree `upbeat-fermat-94be5b`), UNCOMMITTED: `_respond_via_provider` keeps the `LLMError`; `_error_message` pulls the API's one-line message from `err.__cause__.body`; `_brain_down_notice` turns it into "My Claude brain is offline: <message>. I can still open and close apps and handle files." (Ollama gets a fixed sentence, no URL read aloud). Stub command detection still runs and the notice is prefixed.
+- FIX on branch `fix/brain-fallback-notice` (worktree `upbeat-fermat-94be5b`), committed as `ec7aed6`: `_respond_via_provider` keeps the `LLMError`; `_error_message` pulls the API's one-line message from `err.__cause__.body`; `_brain_down_notice` turns it into "My Claude brain is offline: <message>. I can still open and close apps and handle files." (Ollama gets a fixed sentence, no URL read aloud). Stub command detection still runs and the notice is prefixed.
 - TESTS: `sidecar/tests/test_brain_fallback.py` (5 tests; the fake Anthropic client raises a real `BadRequestError`). Full suite: 109 passed (`~/Codehome/rigel/.venv/bin/python -m pytest sidecar/tests -q`); ruff clean.
 - REVIEWED: `/age` (inline, no sub-agents) found 3 lows; `/cure` applied two (non-API errors drop the "Claude …:" log label; Ollama-down test). Deferred: a UI brain-status indicator (needs a mockup). Reports in `.cheese/age/` and `.cheese/cure/` (not gitignored; don't commit them).
-- FIXED (UNCOMMITTED, after commit `ec7aed6`): with no Keychain/env key the SDK falls back to `~/.config/anthropic/credentials/default.json` and raised `WorkloadIdentityError` (an `AnthropicError`, not `APIError`/`TypeError`), which escaped all four Claude call sites and failed the turn. Each now ends with `except anthropic.AnthropicError` → `LLMError` (`claude_respond`, `claude_app_action`, `claude_json`, `tool_brain._claude_loop`). Tests: 2 more in `test_brain_fallback.py`; suite 111 passed, ruff clean. Verified with the real SDK and the Keychain lookup stubbed to `None`: both brain paths reply "My Claude brain is offline: credentials file for profile 'default' … must include 'refresh_token': <path>" instead of raising. Known rough edge: that SDK message is long and includes a file path when spoken.
+- FIXED (committed as `a6e531b`): with no Keychain/env key the SDK falls back to `~/.config/anthropic/credentials/default.json` and raised `WorkloadIdentityError` (an `AnthropicError`, not `APIError`/`TypeError`), which escaped all four Claude call sites and failed the turn. Each now ends with `except anthropic.AnthropicError` → `LLMError` (`claude_respond`, `claude_app_action`, `claude_json`, `tool_brain._claude_loop`). Tests: 2 more in `test_brain_fallback.py`; suite 111 passed, ruff clean. Verified with the real SDK and the Keychain lookup stubbed to `None`: both brain paths reply "My Claude brain is offline: credentials file for profile 'default' … must include 'refresh_token': <path>" instead of raising. Known rough edge: that SDK message is long and includes a file path when spoken.
 - VERIFIED on the real chat path: worktree sidecar on port 5141 with a copy of `~/.rigel/rigel.db`, real Anthropic call: reply is the new notice. NOT verified in the installed `/Applications/Rigel.app` (needs a rebuild + install).
-- Next: Tony reviews, `/age`, commit; raise the API limit at console.anthropic.com or switch the provider to Ollama to get Rigel answering again.
+- Next (superseded by the 2026-12-19 entry): Tony reviews, `/age`, commit; raise the API limit at console.anthropic.com or switch the provider to Ollama to get Rigel answering again.
 
 ---
 
@@ -60,10 +73,10 @@ Read this first at the start of every Rigel session. Newest entry on top.
 - NEXT (needs the Mac for Rust builds): (1) model loader in `desktop/src-tauri` via ONNX Runtime with checksum check; (2) embedding + match against the stored profile; (3) gate the listener and approvals on the match (drop non-matching transcripts before wake word or approval); (4) enrollment UI (v12) and settings UI (v11); (5) measure false accept/reject on Tony's recorded clips, including TV, then set the default threshold.
 - Open design question for step 1: the profile lives in the sidecar DB, but matching runs in the Rust listener. Plan: sidecar serves the profile to the listener at start-up and after enrollment. Confirm before building.
 
-## Speech-to-text: vocabulary hint + term fixes (2026-11-23, NOT committed, NOT on a branch yet)
+## Speech-to-text: vocabulary hint + term fixes (2026-11-23; committed as `0ec87f9`, merged to main via PR #3 on 2026-12-19)
 
 - `desktop/src-tauri/src/voice/stt.rs`: Whisper initial prompt (`VOCAB_PROMPT`: Rigel, ToolBox, Codehome, Obsidian, scratch.txt, Tony Seneadza) and `fix_terms()`: exact whole-word fixes for observed mishearings ("Rigio", "Rigero", "rogeridol", "scratch.tit"). Unit tests added to the existing `tests` module.
-- Not compiled or run. Run `cargo test` in `desktop/src-tauri` on the Mac, then test with the live mic.
+- 2026-12-19: `fix_terms` and its two tests compiled and passed standalone in the cloud sandbox (rustc, no whisper-rs). The full crate is NOT built and the live mic is NOT tested: run `cargo test` in `desktop/src-tauri` on the Mac, then try the live mic.
 - Git on this machine is blocked by stale lock files (`.git/index.lock`, `.git/HEAD.lock`). A leftover `.git/stale-index-lock-0600` was moved aside by hand. On the Mac, with no git running, delete the lock files, then create `feature/stt-vocabulary` from `origin/main` and commit this change.
 
 ## Voice approval fix: grunts must never approve (2026-11-23, branch `fix/voice-approval-noise`)
