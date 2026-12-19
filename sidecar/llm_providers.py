@@ -187,6 +187,10 @@ def claude_respond(text: str, model: str, extra_system: str = "",
         # Raised by the SDK's own credential resolution, not an API call —
         # e.g. no ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN / auth profile set.
         raise LLMError(f"Claude credentials not configured: {e}") from e
+    except anthropic.AnthropicError as e:
+        # Any other SDK error, e.g. WorkloadIdentityError when there's no key
+        # and the SDK falls back to a broken credentials profile (2026-12-14).
+        raise LLMError(f"Claude client error: {e}") from e
 
     raw = next((b.text for b in response.content if b.type == "text"), "")
     return _parse_response_json(raw)
@@ -227,6 +231,8 @@ def claude_app_action(text: str, model: str, handler: AppHandler) -> list[dict]:
         raise LLMError(f"Claude API error ({e.status_code}): {e.message}") from e
     except TypeError as e:
         raise LLMError(f"Claude credentials not configured: {e}") from e
+    except anthropic.AnthropicError as e:
+        raise LLMError(f"Claude client error: {e}") from e
 
     commands = []
     for block in response.content:
@@ -250,7 +256,7 @@ def claude_json(prompt: str, model: str, schema: dict) -> str:
             messages=[{"role": "user", "content": prompt}],
             output_config={"format": {"type": "json_schema", "schema": schema}},
         )
-    except (anthropic.APIError, TypeError) as e:
+    except (anthropic.AnthropicError, TypeError) as e:
         raise LLMError(f"Claude call failed: {e}") from e
     return next((b.text for b in response.content if b.type == "text"), "")
 

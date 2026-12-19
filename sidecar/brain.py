@@ -92,6 +92,11 @@ _MENU_ACTION_VERB_HINT = re.compile(
     re.I,
 )
 
+# The "<Provider> ...: " label llm_providers puts in front of LLMError text
+# ("Claude connection error: ", "Ollama unreachable at http://x: ").
+_PROVIDER_LABEL = re.compile(r"^(?:Claude|Ollama)\b[^:]*:\s*")
+
+
 # %%
 def _clean_target(raw: str) -> str:
     target = raw.strip(" .!?\"'")
@@ -111,9 +116,12 @@ def detect_commands(text: str) -> list[dict]:
     return commands
 
 
-def _stub_respond(text: str) -> tuple[str, list[dict]]:
+def _stub_respond(text: str, brain_down: str | None = None) -> tuple[str, list[dict]]:
     """The original regex-based stub. Pure + deterministic; also the fallback
-    when a configured LLM provider is unavailable."""
+    when a configured LLM provider is unavailable. ``brain_down`` is the
+    notice to give in that fallback case, so the user hears that the real
+    brain failed instead of a reply that looks like a normal one (seen live
+    2026-12-14: a usage-limited API key made every turn "Nothing to act on")."""
     commands = detect_commands(text)
 
     if not text:
@@ -125,10 +133,39 @@ def _stub_respond(text: str) -> tuple[str, list[dict]]:
             f"Understood. I've logged that and I'm waiting on your approval to "
             f"{actions} — check the console. What's next?"
         )
+        if brain_down:
+            reply = f"{brain_down} {reply}"
+    elif brain_down:
+        reply = brain_down
     else:
         reply = f'Received: "{text}". Nothing to act on there — '\
                 f"for now I'm logging our conversation. What is our next objective?"
     return (reply, commands)
+
+
+def _error_message(err: Exception) -> str:
+    """The provider's own one-line message for ``err``, without the SDK's
+    "Error code: 400 - {...}" wrapping when the API sent a structured body,
+    and without ``llm_providers``' log label ("Claude connection error: ")
+    otherwise, so the spoken notice doesn't say "Claude" twice."""
+    body = getattr(err.__cause__, "body", None)
+    if isinstance(body, dict) and isinstance(body.get("error"), dict):
+        message = body["error"].get("message")
+        if message:
+            return str(message)
+    return _PROVIDER_LABEL.sub("", str(err), count=1)
+
+
+def _brain_down_notice(provider: str, message: str) -> str:
+    """What Rigel says (and speaks aloud) when ``provider`` failed with
+    ``message`` and the regex stub is answering instead. Claude's API
+    messages are short sentences worth hearing ("You have reached your
+    specified API usage limits..."); Ollama's are raw strings with a URL in
+    them, which read badly aloud, so those get a fixed sentence."""
+    still = "I can still open and close apps and handle files."
+    if provider == "claude":
+        return f"My Claude brain is offline: {message.rstrip('.')}. {still}"
+    return f"My {provider.capitalize()} brain isn't responding. {still}"
 
 
 def respond(text: str, llm_config: dict | None = None) -> tuple[str, list[dict]]:
@@ -238,12 +275,14 @@ def _respond_via_provider(text: str, llm_config: dict | None, extra_system: str 
     note can be layered on top of *any* provider's result in one place,
     rather than duplicated into every branch below."""
     provider = (llm_config or {}).get("provider", "stub")
+    failure: llm_providers.LLMError | None = None
 
     if provider == "claude":
         try:
             reply, commands = llm_providers.claude_respond(text, llm_config["claude_model"], extra_system, history)
         except llm_providers.LLMError as e:
             logger.warning("Claude brain failed (%s); falling back to stub.", e)
+            failure = e
         else:
             return reply, _with_app_commands(commands, text, llm_config)
     elif provider == "ollama":
@@ -257,8 +296,10 @@ def _respond_via_provider(text: str, llm_config: dict | None, extra_system: str 
             )
         except llm_providers.LLMError as e:
             logger.warning("Ollama brain failed (%s); falling back to stub.", e)
+            failure = e
 
-    return _stub_respond(text)
+    notice = _brain_down_notice(provider, _error_message(failure)) if failure else None
+    return _stub_respond(text, notice)
 
 
 def _running_apps_reply(text: str) -> str | None:
