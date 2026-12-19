@@ -3,3 +3,7 @@ uvicorn[standard]>=0.29
 anthropic>=0.69
 psutil>=6.0
 mcp>=2.3,<3
+# ToolBox's approval-channel client (ApprovalListener, parse_yes_no, summarize_for_voice). Lives in the ToolBox repo:
+#   pip install -e ~/Codehome/ToolBox/clients/python
+# Uncomment the next line to have `pip install -r` install it too (path is relative to where pip runs):
+# -e ../../ToolBox/clients/python

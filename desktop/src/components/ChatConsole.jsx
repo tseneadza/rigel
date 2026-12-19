@@ -20,6 +20,7 @@ export default function ChatConsole({
   toolboxApprovals = [],
   approvalVoice = null,
   onApprovalAnswered,
+  approvalNotice = null,
 }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -86,6 +87,7 @@ export default function ChatConsole({
         approvals={toolboxApprovals}
         voiceStatus={approvalVoice}
         onAnswered={onApprovalAnswered}
+        notice={approvalNotice}
       />
       <CommandApproval commands={pendingCommands} onResolved={onCommandResolved} />
       <form className="composer" onSubmit={submit}>

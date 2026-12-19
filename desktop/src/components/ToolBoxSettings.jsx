@@ -18,6 +18,14 @@ function statusLine(st) {
   return { cls: "warn", text: `● offline at ${st.url}. Start it with: toolbox serve` };
 }
 
+function approvalsLine(a) {
+  if (!a || a.state === "stopped" || a.state === "disabled") return null;
+  if (a.state === "listening") return { cls: "ok", text: "Approvals come to Rigel here (ToolBox approval channel connected)." };
+  if (a.state === "connecting") return { cls: "", text: "Connecting to ToolBox's approval channel…" };
+  if (a.state === "no_token") return { cls: "warn", text: "Approvals go to the ToolBox dashboard until a token is set. Run: toolbox token Rigel, then store it in the Keychain (docs/features/toolbox.md)." };
+  return { cls: "warn", text: a.detail || "ToolBox's approval channel isn't connected." };
+}
+
 function brainLine(brain) {
   if (!brain) return null;
   if (brain.provider === "claude") return { cls: "ok", text: "Claude can use ToolBox tools." };
@@ -52,6 +60,7 @@ export default function ToolBoxSettings({ open }) {
 
   const st = statusLine(status);
   const br = brainLine(status?.brain);
+  const ap = approvalsLine(status?.approvals);
 
   return (
     <div className="toolbox-settings">
@@ -66,6 +75,7 @@ export default function ToolBoxSettings({ open }) {
       </label>
       <p className={`settings-hint ${st.cls}`}>{st.text}</p>
       {br && <p className={`settings-hint ${br.cls}`}>{br.text}</p>}
+      {ap && <p className={`settings-hint ${ap.cls}`}>{ap.text}</p>}
       <div className="settings-row">
         <label>Address:</label>
         <input
