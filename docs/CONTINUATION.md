@@ -13,7 +13,19 @@ Read this first at the start of every Rigel session. Newest entry on top.
   2. NOT verified in the installed `/Applications/Rigel.app`. Rebuild and install from `main`, then send one chat turn and confirm the reply starts with "My Claude brain is offline: ...".
   3. Rough edge: with no key, the spoken notice is long and reads out a credentials file path. Shorten it.
   4. Deferred: a UI brain-status indicator. Needs a mockup first.
-- Other open PRs: #3 `feature/stt-vocabulary` (needs `cargo test` and a live-mic test on the Mac), #6 design-system handoff note (draft).
+- Later the same day: PR #3 (STT vocabulary) and PR #6 (design-system note, below) merged to main. No other PRs open.
+
+---
+
+## Design system extracted from the desktop app (2026-12-18; merged to main via PR #6 on 2026-12-19)
+
+- DONE: created the "Rigel design system" artifact (private to Tony): https://claude.ai/artifact/MwqEqAMNLjfQBAn1Nd5nmn. Built from `desktop/src/styles.css` and `desktop/src/components/*.jsx` at `f857a73`. No repo code changed.
+- Contents: brand-book README (principles: one star `ice-blue`, glass on space, glows not shadows, colour means state, mono for the machine voice); tokens (32 colours in one "Deep space" theme, 14 text styles on system fonts, 10 spacing steps, 8 radii, 6 glows, 2 blurs); 9 component cards (Orb, Brandline, IconButton, ChatConsole, ToolSteps, CommandApproval, ToolBoxApproval, BrainChip, SettingsPanel); the app icon; a cover.
+- Naming: the colour token is `ice-blue`, not `ice`, because the code's `--ice` is an `r,g,b` triple (`120, 200, 255`) and a colour token of the same name would be overridden by it.
+- Previews are STATIC: component markup styled by a copy of `styles.css` (html/body/starfield rules removed), not the React components. No JS bundle; live previews would need the desktop package's build, with Tony's go-ahead.
+- Not included as cards: RunningApps, HistoryPanel, ResizeControl, VoicePicker, ViewArea (styles are in the copied stylesheet). One-off values (orb gradients, star positions, white/black fills) are not tokens; listed in the artifact README's "Not synced".
+- VERIFIED: cover and five previews rendered in headless Chromium in the sandbox; text contrast checked (`text-dim` 6.5:1, `text` 16.7:1 on `bg`). NOT verified: the artifact page itself in the browser.
+- Next steps: (1) Tony reviews the artifact; (2) decide whether to build live previews or add the missing cards; (3) when `styles.css` changes, re-sync the artifact (its `tokens.json` `meta` records source paths and ref).
 
 ---
 
