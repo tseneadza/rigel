@@ -1,3 +1,4 @@
+mod toolbox_link;
 mod voice;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -20,6 +21,7 @@ pub fn run() {
       voice::voice_listen_once,
       voice::voice_cancel_listen_once,
       voice::voice_set_wake_word_muted,
+      toolbox_link::toolbox_open,
     ])
     .setup(|app| {
       // Logging is on in release builds too: the voice pipeline can only be

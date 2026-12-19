@@ -23,7 +23,10 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": {
+        "frame-src": "'self' http://toolbox http://toolbox:8795 http://127.0.0.1:8795 http://localhost:8795"
+      },
+      "dangerousDisableAssetCspModification": true
     },
     "macOSPrivateApi": true
   },

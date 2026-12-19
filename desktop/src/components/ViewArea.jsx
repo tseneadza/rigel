@@ -1,14 +1,14 @@
 /**
  * ViewArea — the main content area for non-chat views (PRD v6 FR-3, FR-4).
- * Placeholders for P1: the live ToolBox graphic and Rigel's presentation
- * content are not wired yet.
+ * Toolbox embeds ToolBox's shared Live view (live-view-v8 AC8; replaces the
+ * old ToolBoxMap / ToolBoxScene). Presentation is still a placeholder.
  */
-export default function ViewArea({ view }) {
+import ToolBoxLive from "./ToolBoxLive.jsx";
+export default function ViewArea({ view, toolbox }) {
   if (view === "toolbox") {
     return (
-      <section className="view-area" aria-label="Toolbox view">
-        <h2>ToolBox</h2>
-        <p>The live ToolBox graphic is not wired yet.</p>
+      <section className="view-area view-area--embed" aria-label="Toolbox view">
+        <ToolBoxLive baseUrl={toolbox?.url} />
       </section>
     );
   }

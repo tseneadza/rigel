@@ -636,7 +636,13 @@ export default function App() {
           onDrag={handleOrbDrag}
           onMinimizedDrag={handleMinimizedDrag}
         />
-        {activeView !== "chat" && <ViewArea view={activeView} />}
+        {activeView !== "chat" && (
+          <ViewArea
+            view={activeView}
+            // The Live view has its own 2D/3D toggle; Rigel only passes where ToolBox is.
+            toolbox={{ url: toolboxStatus?.url }}
+          />
+        )}
         {!minimized && <BrainChip />}
         {!minimized && historyOpen && (
           <HistoryPanel
@@ -648,7 +654,12 @@ export default function App() {
       </main>
 
       {/* Kept mounted (just hidden) while minimized so an in-flight send isn't torn down mid-request. */}
-      <footer className="dock" style={minimized ? { display: "none" } : undefined}>
+      {/* Non-chat views show only their own content (Toolbox replaces the chat, mockup v2).
+          Kept mounted (just hidden) so an in-flight send isn't torn down. */}
+      <footer
+        className="dock"
+        style={minimized || activeView !== "chat" ? { display: "none" } : undefined}
+      >
         <ChatConsole
           turns={turns}
           onExchange={handleExchange}

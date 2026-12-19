@@ -7,13 +7,12 @@ Read this first at the start of every Rigel session. Newest entry on top.
 ## Brain-down fix merged to main (2026-12-19)
 
 - MERGED: PR #5 (`fix/brain-fallback-notice`) merged to `main` as `b26ceff` on 2026-12-14. Commits: `ec7aed6` (brain-down notice in place of the stub reply) and `a6e531b` (every Anthropic SDK error, including `WorkloadIdentityError`, wrapped in `LLMError` at all four Claude call sites). `main` head is now `f857a73` (cook skill removed from the project and gitignored).
-- The 2026-12-14 entry below is history: its "UNCOMMITTED" notes are out of date.
 - Still open:
   1. Rigel is not answering: the Anthropic key is at its usage limit until 2027-01-01. Raise the limit at console.anthropic.com or switch the provider to Ollama.
-  2. NOT verified in the installed `/Applications/Rigel.app`. Rebuild and install from `main`, then send one chat turn and confirm the reply starts with "My Claude brain is offline: ...".
+  2. Live check: the 2026-12-14 entry below records it VERIFIED LIVE through the launchd sidecar (`com.rigel.sidecar`, run from `~/Codehome/rigel`), which needs no app rebuild.
   3. Rough edge: with no key, the spoken notice is long and reads out a credentials file path. Shorten it.
   4. Deferred: a UI brain-status indicator. Needs a mockup first.
-- Later the same day: PR #3 (STT vocabulary) and PR #6 (design-system note, below) merged to main. No other PRs open.
+- Later the same day: PR #3 (STT vocabulary), PR #6 (design-system note) and PR #8 (ToolBox approval channel) merged to main; `feature/rigel-live-embed` opened as a PR.
 
 ---
 
@@ -29,25 +28,170 @@ Read this first at the start of every Rigel session. Newest entry on top.
 
 ---
 
-## Brain-down notice instead of silent stub fallback (2026-12-14) (MERGED in PR #5, see above)
+## Brain-down notice instead of silent stub fallback (2026-12-14): MERGED and LIVE
 
-- CAUSE (reproduced live on `POST /api/rigel/chat`): the Anthropic key hit its account usage limit (400, "regain access on 2027-01-01"). Both the tool brain and `claude_respond` failed, and `brain._respond_via_provider` fell back to `_stub_respond`, so every turn said "Nothing to act on there". The warning only reached the sidecar's Python log, which isn't in `Rigel.log`.
-- FIX on branch `fix/brain-fallback-notice` (worktree `upbeat-fermat-94be5b`), committed as `ec7aed6`: `_respond_via_provider` keeps the `LLMError`; `_error_message` pulls the API's one-line message from `err.__cause__.body`; `_brain_down_notice` turns it into "My Claude brain is offline: <message>. I can still open and close apps and handle files." (Ollama gets a fixed sentence, no URL read aloud). Stub command detection still runs and the notice is prefixed.
-- TESTS: `sidecar/tests/test_brain_fallback.py` (5 tests; the fake Anthropic client raises a real `BadRequestError`). Full suite: 109 passed (`~/Codehome/rigel/.venv/bin/python -m pytest sidecar/tests -q`); ruff clean.
-- REVIEWED: `/age` (inline, no sub-agents) found 3 lows; `/cure` applied two (non-API errors drop the "Claude …:" log label; Ollama-down test). Deferred: a UI brain-status indicator (needs a mockup). Reports in `.cheese/age/` and `.cheese/cure/` (not gitignored; don't commit them).
-- FIXED (committed as `a6e531b`): with no Keychain/env key the SDK falls back to `~/.config/anthropic/credentials/default.json` and raised `WorkloadIdentityError` (an `AnthropicError`, not `APIError`/`TypeError`), which escaped all four Claude call sites and failed the turn. Each now ends with `except anthropic.AnthropicError` → `LLMError` (`claude_respond`, `claude_app_action`, `claude_json`, `tool_brain._claude_loop`). Tests: 2 more in `test_brain_fallback.py`; suite 111 passed, ruff clean. Verified with the real SDK and the Keychain lookup stubbed to `None`: both brain paths reply "My Claude brain is offline: credentials file for profile 'default' … must include 'refresh_token': <path>" instead of raising. Known rough edge: that SDK message is long and includes a file path when spoken.
-- VERIFIED on the real chat path: worktree sidecar on port 5141 with a copy of `~/.rigel/rigel.db`, real Anthropic call: reply is the new notice. NOT verified in the installed `/Applications/Rigel.app` (needs a rebuild + install).
-- Next (superseded by the 2026-12-19 entry): Tony reviews, `/age`, commit; raise the API limit at console.anthropic.com or switch the provider to Ollama to get Rigel answering again.
+- CAUSE (reproduced live on `POST /api/rigel/chat`): the Anthropic key hit its account usage limit (400, "regain access on 2027-01-01"). Both the tool brain and `claude_respond` failed, and `brain._respond_via_provider` fell back to `_stub_respond`, so every turn said "Nothing to act on there". The warnings went to `logs/sidecar.log`, not `Rigel.log`.
+- FIX 1 (`ec7aed6`): `_respond_via_provider` keeps the `LLMError`; `_error_message` takes the API's one-line message from `err.__cause__.body` (otherwise strips the "Claude …:" log label); `_brain_down_notice` replies "My Claude brain is offline: <message>. I can still open and close apps and handle files." Ollama gets a fixed sentence (no URL read aloud). Stub command detection still runs, with the notice in front.
+- FIX 2 (`a6e531b`): with no Keychain/env key the SDK falls back to `~/.config/anthropic/credentials/default.json` and raises `WorkloadIdentityError` (an `AnthropicError`, not `APIError`/`TypeError`), which escaped and failed the turn. All four Claude call sites (`claude_respond`, `claude_app_action`, `claude_json`, `tool_brain._claude_loop`) now end with `except anthropic.AnthropicError` → `LLMError`. Rough edge: that SDK message is long and includes a file path when spoken.
+- SHIPPED: PR #5 merged to `main` (`b26ceff`); `main` merged into `feature/rigel-live-embed` (`70aaf37`, pushed). The only conflict was this file (both sides' entries kept, newest first).
+- TESTS: `sidecar/tests/test_brain_fallback.py` (7). Suite on the merged `feature/rigel-live-embed`: 115 passed; ruff clean on the changed files. Reviewed with `/age` (3 lows, 2 fixed by `/cure`).
+- VERIFIED LIVE: the sidecar is a launchd agent (`com.rigel.sidecar`: `.venv/bin/python -m sidecar` run from `~/Codehome/rigel`, logs to `logs/sidecar.log`), not part of Rigel.app, so no app rebuild was needed. Restarted with `launchctl kickstart -k gui/$(id -u)/com.rigel.sidecar`; the original message now gets the offline notice on port 5140.
+- Next: raise the API limit at console.anthropic.com (or wait for 2027-01-01) or switch the provider to Ollama to get Rigel answering again. Follow-up (needs a mockup): a brain-status indicator in the UI fed by the chat response's `toolbox.state`/`detail`, which the desktop app currently ignores.
 
 ---
 
-## ToolBox approval channel (2026-12-06, branch `feature/toolbox-approvals`; committed, open as PR #8 since 2026-12-19)
+## ToolBox approval channel (2026-12-06, branch `feature/toolbox-approvals`; merged to main via PR #8 on 2026-12-19)
 
 - WHY: ToolBox no longer forwards approvals as MCP elicitation (it raised NoBackChannelError under MCP 2026-07-28). It pushes them to the calling app over an SSE channel authenticated by an app token. Contract: ToolBox `docs/APPROVALS.md`.
 - DONE (uncommitted): `sidecar/approval_channel.py` (ApprovalListener lifecycle, card/answer/presented/resolved glue); `approvals.py` (channel approvals with a responder, ToolBox verdict decides the status, `close_from_toolbox`, `recently_closed`, `_keyword_decision` now wraps `toolbox_approvals.parse_yes_no` with a local fallback, "read it"); `toolbox_client.py` (Bearer token header; `_on_elicit` and `elicitation_callback` removed); `keychain.py` (`toolbox_app_token`, service `rigel-toolbox-app-token`, env `RIGEL_TOOLBOX_TOKEN`); `app.py` (lifespan starts the channel, `/presented`, `grant_minutes`, `approvals` in `/toolbox/status`, `closed` in `/toolbox/approvals`); desktop card (exact text, countdown, Allow 5/10 min, notices) and Settings line.
 - VERIFIED: sidecar suite 104 -> 167 passed; vitest 9 -> 15 passed; esbuild parses the edited JSX. On the wire: the sidecar's MCP client sends `Authorization: Bearer <token>`, clientInfo `rigel`, `capabilities: {}`.
 - NOT VERIFIED: a real approval end to end against a running ToolBox + the Tauri app (needs a token minted and Rigel restarted). Not built in a browser; the Allow 5/10 buttons and notice reuse the existing card styles and were not looked at on screen.
 - NEXT: (1) merge ToolBox's approval-channel branch; (2) `pip install -e ~/Codehome/ToolBox/clients/python` in `~/Codehome/rigel/.venv` (it currently points at the ToolBox worktree); (3) mint + store the token (docs/features/toolbox.md, "ToolBox approvals"); (4) restart Rigel and run a gated `fs.delete` by click, by voice, and answered on the dashboard.
+
+---
+
+## Toolbox view embed VERIFIED in the app + "Open in ToolBox" links (2026-11-26, ~01:10)
+
+**Branch:** `feature/rigel-live-embed` · committed at the end of this session (see git log).
+
+- VERIFIED IN THE TAURI APP (dev build, `cargo run` in desktop/src-tauri with Vite on 1425): Toolbox view shows
+  ToolBox's `/live` in the frame (`.verify-screenshots/live-embed-b.png`). ToolBox's /live sends
+  `frame-ancestors tauri://localhost http://localhost:1425 http://127.0.0.1:1425`. A page-overflow bug (scrollbars
+  in the frame) was fixed in ToolBox's dashboard.html the same night.
+- NEW: "Open in ToolBox" links from the framed Live view. The page posts `{type: "toolbox:open", path}`; ToolBoxLive
+  accepts it only from its own frame window and ToolBox's origin, only a plain path (no //, backslash, whitespace,
+  control chars, >300), and calls the Rust command `toolbox_open` (`src-tauri/src/toolbox_link.rs`, registered in
+  lib.rs), which re-checks: http only, host 127.0.0.1 / localhost / toolbox, numeric port, plain path; then
+  `/usr/bin/open`. Rust unit tests pass on the Mac (`cargo test --lib toolbox_link`); JS tests pass.
+- Tests: `npx vitest run` 7 files / 116 tests (includes Press tests `press_ToolBoxLive.test.jsx`).
+- NOT VERIFIED: clicking "Open in ToolBox" in the real app (the dev instance had no sidecar running, so no apps
+  were connected); a release build (`tauri build`) with the new CSP.
+- Note: two dev Rigel instances were running (an older `target/debug/app` from an earlier session, pid 4654, and
+  the new one). Quit the older one.
+
+## Toolbox view becomes an embed of ToolBox's Live view (live-view-v8 AC8) BUILT, not verified in the app (2026-11-26)
+
+**Branch:** `feature/rigel-live-embed` (from `feature/rigel-toolbox-view` at `4bb5ec3`) · **Not committed.**
+
+- Why: ToolBox PRD-live-view-hud D22/D23, R21 and spec `ToolBox/.cheese/specs/live-view-v8.md` AC8. ToolBox serves one Live view at `GET /live`; every app embeds it, so Rigel's own map goes.
+- BUILT:
+  - `desktop/src/components/ToolBoxLive.jsx` (new): `<iframe title="ToolBox Live view" src="<base>/live" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox">` filling the view (no top navigation, so the framed page can't navigate Rigel's window). `<base>` is the sidecar's ToolBox URL (`/api/rigel/toolbox/status` `.url`: `toolbox_config.url`, else `~/.toolbox/service.json`, else `http://127.0.0.1:8795`); `http://127.0.0.1:8795` until the first status arrives or when ToolBox is disabled. Not `http://toolbox`: port 80 there is a 302 to `http://toolbox:8795/live`, and CSP checks redirect targets. Before showing the frame it probes `<base>/status` with `fetch(..., {mode: "no-cors"})`, 3 s timeout (an opaque reply = up, a network error/timeout = down). Down: "ToolBox isn't running", `toolbox serve`, a Retry button, and an automatic retry every 10 s. While the first probe runs it shows "Connecting to ToolBox at ...". It keeps probing every 10 s while the frame is shown: if ToolBox stops, the message replaces the frame; when it comes back, a new frame loads (fresh page).
+  - `ViewArea.jsx`: renders `ToolBoxLive` (section gets `view-area--embed`). `App.jsx`: passes `toolbox={{ url }}` only; the header 2D/3D toggle is gone (the Live view has its own). `styles.css`: `.view-area--embed`, `.tb-live-frame`, `.tb-live-msg`, `.tb-live-retry`.
+  - `src-tauri/tauri.conf.json`: `csp` was `null`; now `{"frame-src": "'self' http://toolbox http://toolbox:8795 http://127.0.0.1:8795 http://localhost:8795"}` (ToolBox's port 8795 is fixed in the CSP; a different port needs a CSP change) plus `dangerousDisableAssetCspModification: true`. Only frame-src is set, so everything else (sidecar fetches, the probe, scripts, styles) is as unrestricted as before; the flag stops Tauri adding nonce-only `script-src`/`style-src`, which would otherwise be created and could block the bundle.
+  - Now unused but left in place (deleting is blocked): `ToolBoxMap.jsx`, `ToolBoxScene.jsx`, `ToolBoxModeToggle.jsx`, `toolboxFlat.js`, `toolboxScene.js`, `toolboxView.js`. Their tests still run. Delete them (and their tests) when Tony agrees. `three` is no longer in the bundle (main JS 277 kB, was 759 kB).
+- Embed origins CONFIRMED: dev `http://localhost:1425` (vite port 1425, devUrl), built macOS app `tauri://localhost`. These two must be in ToolBox's `embed_origins` (`:1420` is AgenticOS, not Rigel).
+- Popups: Rigel has no opener/shell plugin and no `on_new_window` handler (Tauri 2.11.5), so links opened from the frame with `target=_blank` don't go to the system browser. What WKWebView/Tauri does by default with such a popup (ignore it or open a bare window) is NOT verified. Sending them to the browser needs `tauri-plugin-opener` plus an `on_new_window` handler in `src-tauri/src/lib.rs` (Rust change, not done).
+- Tests: `src/__tests__/ToolBoxLive.test.jsx` (10, new: frame src/title/sandbox, default URL, not-running message + Retry, Retry re-probes, auto-retry every 10 s, up -> down -> up while framed with fake timers, probe uses no-cors on /status, ViewArea shows the embed). `npx vitest run`: 6 files, 70 tests pass. `npx vite build --outDir /tmp/rigel-build-live2` passes.
+- NOT VERIFIED: the real embed in the Tauri app (ToolBox's `/live` doesn't exist yet); the CSP change in a real Tauri build (no Rust build here); whether WKWebView treats `http://` frames from `tauri://localhost` as mixed content (127.0.0.1 is trustworthy, `http://toolbox` may not be); the down/up message in the app; what a `target=_blank` link from the frame does in Tauri.
+- Next: (1) when ToolBox `/live` is up with `http://localhost:1425` and `tauri://localhost` in `embed_origins`, run `npm run tauri dev`, open Toolbox view, screenshot; stop ToolBox and check the message and the 10 s retry; (2) do the same in a release build; (3) ask Tony before deleting the unused map files.
+
+## Toolbox view M2: Rigel and other agent pinned in 2D (v8.3) BUILT and verified (2026-11-25, 03:05)
+
+**Branch:** `feature/rigel-toolbox-view` · **Not committed.**
+
+- Tony: wants the Rigel / other-agent boxes back; chose "pinned at the edge", 2D only (3D stays servers only: "That is the look I requested"). Mockup v8.3 approved ("Yes, build it"); same file `docs/mockups/toolbox-view-m2-v8-layout.html`.
+- BUILT: `ToolBoxMap.jsx` exports `PINNED_AGENTS` and `agentLinkEnd(index, zoom)`. The boxes sit at x 30, y 200 / 340 in the 1000×600 viewBox and don't spin, tilt or zoom. Their links are drawn first (under everything) and end at the hub edge for the current zoom; the boxes are drawn last (on top). `styles.css`: `.tb-agent` and `.tb-agent--other` have a solid dark fill (#0a1428) so they stay readable over the rings.
+- Tests: 4 new (boxes present at fixed positions, drawn after the servers, still after zoom with links on the hub edge, absent in 3D). `npx vitest run`: 5 files, 60 tests pass. `vite build` passes.
+- VERIFIED IN THE TAURI APP: `.verify-screenshots/v83-a-2d.png` (1.0×) and `v83-b-zoom.png` (2.1×). Rigel window confirmed frontmost by `osascript` before input; an earlier attempt hit the Claude app instead (window order), so check frontmost first.
+- The open question from the entry below (bring the agents back) is answered.
+
+## Toolbox view M2: 2D spin, tilt, zoom + layout fix BUILT and verified in the app (2026-11-25, 02:55)
+
+**Branch:** `feature/rigel-toolbox-view` · **Not committed.** Commit when Tony asks; push from the Mac.
+
+- Tony approved mockup v8.2 (`docs/mockups/toolbox-view-m2-v8-layout.html`): "Approve, build it".
+- BUILT (uncommitted):
+  - `desktop/src/toolboxFlat.js` (new): 2D geometry. `ringAngles`, `flatPoint` (spin, tilt squashes vertically, zoom scales around the hub), `clampFlatTilt` (20° to 90°, default 90° = straight down), `clampFlatZoom` / `flatWheelZoom` (0.5× to 2.1×, scroll down zooms out, as in 3D).
+  - `desktop/src/components/ToolBoxMap.jsx`: 2D is now a `FlatMap` that turns on its own (`IDLE_SPIN`, pauses while dragging), drag left/right spins, drag up/down tilts, the wheel zooms. Rings are ellipses; labels stay upright. Layout is a grid: map column (map, then `.tb-bar` with hint and readout) and the Servers column. `placeOnRings` removed (replaced by `ringAngles`). **The Rigel and "other agent" boxes are gone from 2D**, matching the approved v8.2 mockup (they would collide with the zoomed rings). Exports `HINT_2D`, `HINT_3D`, `flatReadout`.
+  - `desktop/src/components/ToolBoxScene.jsx`: no more floating hint/readout; it renders the map box plus the same `.tb-bar` (readout via ref). Takes a `hint` prop.
+  - `desktop/src/styles.css`: `.tb-map-wrap` grid, `.tb-map-col`, `.tb-map` (62vh, no text selection on drag), `.tb-bar*`; `.tb-side` no longer absolute; `.tb-scene` fills `.tb-map`; old `.tb-scene-readout` / `.tb-scene-hint` removed.
+  - Tests: `src/__tests__/toolboxFlat.test.js` (9, new); `ToolBoxMap.test.jsx` gets 6 new tests (bar under the map, Servers in its own column, idle spin, drag tilt, wheel zoom limits, 3D bar). The Rigel-box assertion was replaced. jsdom has no PointerEvent, so the drag test stubs one on MouseEvent.
+- VERIFIED: `npx vitest run`: 5 files, 56 tests pass (connected Linux VM). `npx vite build --outDir /tmp/<new dir>` passes (bundle 759 kB, the same three.js size warning).
+- VERIFIED IN THE TAURI APP (screenshots `.verify-screenshots/v82-a` to `v82-d`): 2D shows 14 servers with the Servers panel beside the map and the bar under it, no overlaps; idle spin moved the map within 4 s; a real mouse drag down and scroll gave "2D · Tilt 60° · Zoom 1.7×" with oval rings; 3D renders with its hint and readout in the bar, and agentic-dev, gmail and claude-code-usage are no longer covered.
+- NOT VERIFIED: the remembered 2D/3D choice after reload; the WebGL fallback in the app; other window sizes. Label crowding at 0.5× zoom is still open. 2D tilt/zoom reset when switching modes (not persisted; not asked for).
+- (answered 03:05: yes, pinned at the left edge in 2D; see the entry above)
+- Still to do: vault copies of mockups v4 to v8 and decision-log entries; delete `.verify-screenshots/` (untracked, don't commit).
+
+## Toolbox view M2: mockup v8 / v8.1, layout approved (2026-11-25, 02:50)
+
+- New mockup `docs/mockups/toolbox-view-m2-v8-layout.html` (uncommitted). It supersedes v7 for 2D. 2D is the flat SVG map; it **turns on its own** (idle spin, same rate as 3D, pauses while dragging), and drag left/right spins it. 3D is unchanged from v5. three.js now loads only when 3D is opened, so 2D works where the CDN is blocked.
+- Tony's answers this session:
+  - **Layout fix APPROVED:** the Servers panel gets its own column beside the map; the hint and tilt/zoom readout go in a bar under the map. Nothing sits on the map.
+  - **Defaults CONFIRMED:** a down server is a red node with its error line; cold is a grey node; no pulse on tool use in v1; 3D shows servers only.
+  - **2D motion:** "doesn't rotate" meant "turn on its own" (not drag). Added to v8.1.
+  - **Auto-spin approved** (02:46): "The auto-spin is exactly what I want and what it used to be!"
+  - Tony then asked for **tilt and resize in 2D too**. Built in mockup v8.2 (same file): 2D stays a flat SVG (no shaded spheres); drag up or down tilts it from 90° (straight down, the default) to 20°, so the rings become ovals and the labels stay upright; the scroll wheel zooms 0.5× to 2.1× (same direction as 3D); readout "2D · Tilt N° · Zoom N×". Verified in headless Chrome with unpkg blocked: tilt 90° to 40° to 60°, zoom clamps at 0.5× and 2.1×, no errors. **v8.2 is awaiting Tony's approval.**
+- Debug note: the first v8 drew nothing in the Claude preview panel because the panel blocks the unpkg three.js import, which broke the whole module. Reproduced in headless Chrome by blocking unpkg; fixed by the lazy 3D import. The real app bundles three, so this only affected the mockup.
+- VERIFIED (headless Chrome in the cloud workspace, unpkg blocked and unblocked): 2D draws 14 nodes; idle spin 4° to 31° in 4 s; it holds still while the mouse is held; a drag spins it; 3D renders when three loads; the fallback "3D unavailable here, showing 2D." shows when it doesn't. Also seen on Tony's screen: his preview showed "2D · flat · 342°".
+- NOT DONE: no app code changed this session. Vault copy of the mockups and the decision log are still to do.
+- Next: (1) get Tony's approval of v8.2; (2) build 2D idle spin, drag spin, tilt and zoom in `ToolBoxMap.jsx` plus tests; (3) build the layout fix (grid: map column with a bar under it, Servers column); (4) verify in the Tauri app with screenshots; (5) check the remembered 2D/3D choice and the WebGL fallback in the app.
+
+## Toolbox view M2: handoff to a new session (2026-11-25, 02:35)
+
+**Read `docs/handoff-toolbox-view-m2.md` first.** It has the full state, the mockup decisions, the verified list, and the next steps.
+
+- Branch `feature/rigel-toolbox-view`; everything since `1b5621b` is uncommitted. Commit only when Tony asks; push from the Mac.
+- Approved: 3D look (v4), 3D tilt and zoom (v5). Awaiting approval: 2D flat spin (v7). Superseded: v6.
+- Open: the Servers panel and hint/readout overlap in the app; label crowding when zoomed out; the defaults for down servers and tool-use pulse.
+- Verified in the Tauri app: 2D flat map, 3D render, tilt, zoom, spin, and the clipping fix. Not verified: 2D spin (not built yet), the remembered choice after reload, and the WebGL fallback in the app.
+
+## Toolbox view M2: 3D tilt and zoom (2026-11-25, 02:20)
+
+**Branch:** `feature/rigel-toolbox-view` · **Not committed.** Commit when Tony asks.
+
+- Tony approved the tilt and zoom mockup: "Use this mockup. This is more like what I expect." Saved: `docs/mockups/toolbox-view-m2-v5-tilt.html`.
+- Decisions (Tony): drag up or down tilts (flat about 85° to edge-on about 5°; up tilts toward flat); drag left or right spins; scroll wheel zooms (about 0.5× whole map to about 2.1× close up); readout bottom right shows tilt and zoom; default tilt 27°. No reset button.
+- BUILT (uncommitted): `desktop/src/toolboxScene.js` (tilt and zoom limits, camera position, wheel zoom); `desktop/src/components/ToolBoxScene.jsx` (the orbit stays flat, the camera moves; drag and wheel handlers; readout and hint); `desktop/src/styles.css` (`.tb-scene-readout`, `.tb-scene-hint`); `desktop/src/__tests__/toolboxScene.test.js` (7 tests).
+- VERIFIED: `npx vitest run` in `desktop/`: 4 files, 41 tests pass (Linux VM). `npx vite build --outDir /tmp/rigel-build-check` passes.
+- FIXED: rollup's Linux binary was missing from `node_modules` (only the macOS binary was installed). `npm install` restored it. The lockfile was fine.
+- NOT VERIFIED: tilt, zoom and the readout in a real browser with WebGL. Test on the Mac with `npm run dev`.
+- Vault copy of the v4 and v5 mockups and the decision log are still to do.
+
+## Toolbox view M2: 3D rebuilt with WebGL (three.js) (2026-11-25)
+
+**Branch:** `feature/rigel-toolbox-view` · **Not committed.** Commit when Tony asks.
+
+- Tony approved the 3D look: "That looks amazing." Mockup saved: `docs/mockups/toolbox-view-m2-v4-webgl.html` (uncommitted; the vault copy is still to do, as the vault is not reachable from this session).
+- Tony chose WebGL (three.js) over CSS 3D. The old SVG orbit (`orbitPoint`, `orbitNodes`, `depthScale`, `TILT`, `PERSPECTIVE`) is removed; it never looked three-dimensional.
+- BUILT (uncommitted):
+  - `desktop/package.json` + `package-lock.json`: `three` ^0.170.0 (lock diff is only the three entries).
+  - `desktop/src/toolboxView.js`: `supports3D()` now checks for a WebGL context (was CSS 3D); `ringFor` moved here, shared by both views.
+  - `desktop/src/toolboxScene.js` (new): `scenePositions(rows)`, ring radii, tilt.
+  - `desktop/src/components/ToolBoxScene.jsx` (new): three.js scene. One renderer per mount; nodes rebuilt only when server data or hub state changes; labels are HTML over the canvas; drag to spin; idle spin; disposes on unmount; calls `onFail` if WebGL won't start.
+  - `desktop/src/components/ToolBoxMap.jsx`: 3D uses the scene; 2D SVG is unchanged. A WebGL failure shows "3D unavailable here, showing 2D.".
+  - `desktop/src/styles.css`: `.tb-scene*` rules.
+  - `desktop/src/__tests__/ToolBoxMap.test.jsx`: SVG orbit tests replaced. New: shared scene positions, WebGL check, 3D fallback, 3D draws labels (renderer stubbed via `vi.mock("three")`), 2D never builds the scene.
+- VERIFIED: `npx vitest run` in `desktop/`: 3 files, 34 tests pass (run in the connected Linux VM, not on the Mac host). `npx vite build --outDir /tmp/rigel-build-check` passes.
+- NOT VERIFIED: the 3D scene in a real browser/WebGL context; the 2D view in the running app with the 14 live servers; the 2D/3D toggle live. jsdom has no WebGL, so the scene is only proven to mount with a stubbed renderer.
+- NOTE: `vite build` into `desktop/dist` fails here (cannot delete old files without delete permission). Use `--outDir` outside the repo, or build on the Mac.
+- NOTE: the JS bundle is now ~757 kB (three.js). Vite warns above 500 kB. Consider lazy-loading `ToolBoxScene` (`React.lazy`) later.
+- Decisions taken (Tony did not confirm them): 3D shows servers only (no Rigel / other-agent boxes, as in mockup v4); 2D stays the flat SVG (the choice in the earlier question was not answered; default kept); down server = red node + error line; cold = neutral grey; no pulse on tool use in v1.
+- Next steps: (1) run `npm install` and `npm test` on the Mac; (2) run `npm run dev`, open the Toolbox view, and check 3D in a real window (drag, toggle, labels, error line for `image-tools`, fallback); (3) decide whether Rigel and the other agent should appear in 3D; (4) save the vault mockup copy and a decision-log entry; (5) commit and push from the Mac when Tony asks.
+
+## Toolbox view M2: built, NOT verified, live data blocked (2026-11-23 03:40)
+
+**Branch:** `feature/rigel-toolbox-view` (from `ec50782`, the View Screens P2 branch; NOT from the speaker-verification HEAD) · **Not committed.** Commit when Tony asks.
+
+- Mockup v2 approved by Tony: `docs/mockups/toolbox-view-m2-v2.html` (uncommitted). Earlier v1: `docs/mockups/toolbox-view-m2-v1.html`.
+- Decisions (Tony): ToolBox at the centre of the map, Rigel and other agents at the edge; 2D | 3D toggle in the header; 2D opens first and the choice is remembered (localStorage `rigel.toolboxView`); 3D falls back to 2D with "3D unavailable here, showing 2D." when CSS 3D transforms are missing; 3D style is orbit with drag to rotate; read-only; current state only.
+- Defaults I took, not yet confirmed by Tony: a down server stays a red node with its error line; no pulse on tool use in v1.
+- BUILT (uncommitted): `desktop/src/toolboxView.js` (stateTone, supports3D, readStoredMode, storeMode, resolveMode); `desktop/src/components/ToolBoxMap.jsx`; `desktop/src/components/ToolBoxModeToggle.jsx`; `ViewArea.jsx` Toolbox branch now renders the map; `App.jsx` holds the mode and shows the toggle when the Toolbox view is active; `styles.css` `.tb-*` rules; `src/__tests__/ToolBoxMap.test.jsx` (state tones, mode fallback, remembered mode, map labels, error line, empty state, toggle).
+- VERIFIED ON MAC (2026-11-23 03:21): `npm test` 19 of 19 pass (3 files); `npx vite build` passes. One test first failed on Node's built-in localStorage; fixed with an in-memory stub in `ToolBoxMap.test.jsx`.
+- NOT YET VERIFIED LIVE: the map in the running app (2D/3D toggle, fallback) and the sidecar tests on the Mac (`./.venv/bin/python -m pytest -q sidecar/tests`).
+- (Earlier note, superseded for tests:) the sandbox is Linux and `node_modules` has macOS binaries, so Vitest and `vite build` could not run here. Nothing in the desktop code has been run. Run `npm test` and `npx vite build` in `desktop/` on the Mac.
+- 2026-11-23 03:30 DATA IN: Tony's ToolBox `/status` sample: 14 servers; each has `tools`, `state`, `last_error`. Every server was `cold` (ToolBox's idle label, starts on demand) with no errors. Tony's decision: show `cold` as its own neutral grey label, not red; red only for an error.
+- BUILT: `sidecar/toolbox_client.py` `server_rows()` passes ToolBox's labels through and maps `last_error` to `error`; `status()` returns `server_rows`. Tests: `sidecar/tests/test_toolbox_status.py` (4). Map shows any server's error line; `cold` test added to `ToolBoxMap.test.jsx`.
+- Sidecar tests on Mac before this change: 81 passed. Desktop: 19 passed.
+- 2026-11-23 03:40 Tony's layout choice: two rings by state (running inner, cold and others outer). Mockup v3 saved and verified on disk: `docs/mockups/toolbox-view-m2-v3.html` (real 14 server names and counts, 132 tools; the running states and the one error are illustrative). v3 needs Tony's approval before the map code changes.
+- 2026-11-23 03:45 v3 approved by Tony ("I like!"). Built via /cook by hand (the cook scripts need the Mac environment): spec `.cheese/specs/m2-toolbox-view.md` (approved); handoff `.cheese/cook/m2-toolbox-view.md` (next: age). Code: `ToolBoxMap.jsx` now places running/starting/stopping on the inner ring, others outer; side panel summary; hover title per server. Tests: ring and summary tests added.
+- VERIFIED ON MAC (2026-11-23 03:33): `npm test` 25 of 25 pass (3 files); `npx vite build` passes; sidecar `pytest sidecar/tests` 85 passed.
+- NOT YET: a browser check of the two-ring map with the 14 live servers (`npm run dev`, `http://localhost:1425/`, Toolbox view, 2D and 3D). Not committed.
+- Tests on Mac after the adapter: sidecar and desktop both passed (Tony, 03:27).
+- (layout issue now decided, see above) OPEN LAYOUT ISSUE: 14 servers on the one 2D ring will overlap their labels. The mockup had 7. Needs a layout decision (two rings, a list beside the map, or a scroll) before the 2D view is final.
+- (superseded) BLOCKED: live server data. `App.jsx` reads `toolboxStatus.server_rows`, which the sidecar does not send yet. `sidecar/toolbox_client.py` `status()` only keeps the server count and total tools. Needed: a sample of ToolBox `/status` (`curl -s http://127.0.0.1:8795/status` on the Mac, redacted), then write the adapter that turns it into `server_rows: [{name, state, tools, error?}]`. The ToolBox source folder (`~/Codehome/ToolBox`) is not readable from this session (access denied by the auto-mode classifier).
+- Git: this session needed delete permission on `/Users/tonyseneadza/Codehome/rigel` (granted by Tony, 2026-11-23 03:35). Stale lock files from earlier failed commands remain under `.git/` (`stale-*`); they can be deleted now. A stash from the speaker-verification branch was dropped after its checkpoint was reapplied here.
+- Not done: vault copy of the mockups and a decision-log entry (`~/tonys-neural-vault/Rigel` is not reachable from this session).
+- Next steps: (1) Tony runs `npm test` and `npx vite build` on the Mac; (2) Tony supplies the `/status` sample; (3) write the `server_rows` adapter and its sidecar test; (4) confirm the two defaults above; (5) verify on the Mac with ToolBox running and one server stopped, toggle 2D/3D, and force the 3D fallback; (6) commit when Tony asks.
 
 ---
 
