@@ -340,6 +340,9 @@ def _claude_loop(text: str, model: str, runner: _Runner, max_steps: int,
             raise llm_providers.LLMError(f"Claude error: {e}") from e
         except TypeError as e:
             raise llm_providers.LLMError(f"Claude credentials not configured: {e}") from e
+        except anthropic.AnthropicError as e:
+            # e.g. WorkloadIdentityError from a broken credentials profile.
+            raise llm_providers.LLMError(f"Claude client error: {e}") from e
 
         messages.append({"role": "assistant", "content": response.content})
         results = []
