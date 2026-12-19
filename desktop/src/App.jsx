@@ -17,6 +17,7 @@ import {
   getToolboxApprovals,
   getToolboxStatus,
   interpretToolboxApproval,
+  presentToolboxApproval,
   getMicWakeWord,
   saveMicWakeWord,
   listConversations,
@@ -45,6 +46,7 @@ import {
 // How often to check for ToolBox approvals while a reply is in flight, and
 // how often to refresh the ToolBox badge otherwise.
 const APPROVAL_POLL_MS = 600;
+const CONFIRM_SPOKEN = "Touch the sensor to confirm.";
 const TOOLBOX_STATUS_POLL_MS = 20000;
 // How many times to listen again for a spoken answer after a listen ends
 // with nothing usable (a cough, a click, silence), before "click to answer".
@@ -95,6 +97,10 @@ export default function App() {
   const [chatsInFlight, setChatsInFlight] = useState(0);
   const [toolboxApprovals, setToolboxApprovals] = useState([]);
   const approvalsRef = useRef([]);
+  // Why a card went away or didn't take an answer ("Too late...", "Answered
+  // on the ToolBox dashboard."), shown briefly in place of the card.
+  const [approvalNotice, setApprovalNotice] = useState(null);
+  const noticeTimerRef = useRef(null);
   const announcedApprovalsRef = useRef(new Set());
   // Spoken-answer status shown on the approval card:
   //   null        not listening (voice off, or answered)
@@ -210,7 +216,10 @@ export default function App() {
         // answer, not a new request (with or without the wake word).
         if (approvalsRef.current.length > 0) {
           stopListeningForAnswer();
-          await answerApprovalByVoice(approvalsRef.current[0], text);
+          // A card already waiting on Touch ID can't take another answer.
+          const waiting = approvalsRef.current.find((a) => a.status !== "confirming");
+          if (waiting) await answerApprovalByVoice(waiting, text);
+          else setOrbState("idle");
           return;
         }
         // A listen-once recording is only ever an answer to a card. With no
@@ -267,9 +276,18 @@ export default function App() {
     let stopped = false;
     const tick = () =>
       getToolboxApprovals()
-        .then(({ approvals }) => {
+        .then(({ approvals, closed = [] }) => {
           if (stopped) return;
           const hadApprovals = approvalsRef.current.length > 0;
+          const gone = approvalsRef.current.filter((o) => !approvals.some((n) => n.id === o.id));
+          for (const o of gone) {
+            const why = closed.find((c) => c.id === o.id)?.detail;
+            if (why) showApprovalNotice(why);
+            // A yes that was waiting on Touch ID: say how it ended.
+            if (why && o.status === "confirming" && voiceConfigRef.current.enabled) {
+              speak(why, voiceConfigRef.current.tts_voice).catch(() => {});
+            }
+          }
           approvalsRef.current = approvals;
           setToolboxApprovals(approvals);
           if (approvals.length === 0) {
@@ -325,7 +343,7 @@ export default function App() {
   // A listen ended with nothing usable while the card is still waiting:
   // listen again, a few times, then say so instead of pretending to listen.
   function listenAgainOrGiveUp() {
-    if (!listenArmedRef.current || approvalsRef.current.length === 0) return;
+    if (!listenArmedRef.current || !approvalsRef.current.some((a) => a.status !== "confirming")) return;
     if (relistensRef.current >= MAX_RELISTENS) {
       stopListeningForAnswer("click");
       return;
@@ -349,8 +367,16 @@ export default function App() {
     }
   }
 
+  function showApprovalNotice(text) {
+    setApprovalNotice(text);
+    clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => setApprovalNotice(null), 8000);
+  }
+
   function announceApproval(a) {
     relistensRef.current = 0;
+    // The card is up now: ToolBox gives a little more time (once).
+    presentToolboxApproval(a.id).catch(() => {});
     askOutLoud(a.spoken);
   }
 
@@ -360,6 +386,12 @@ export default function App() {
       const r = await interpretToolboxApproval(approval.id, text, "voice");
       if (r.decision === "unclear" && r.follow_up) {
         await askOutLoud(r.follow_up);
+      } else if (r.decision === "closed") {
+        if (r.approval?.detail) showApprovalNotice(r.approval.detail);
+      } else if (r.decision === "confirming") {
+        // The yes was taken, but it isn't final: Touch ID is up on the Mac.
+        keepConfirming(r.approval);
+        await speak(r.follow_up || CONFIRM_SPOKEN, voiceConfigRef.current.tts_voice).catch(() => {});
       } else if (r.decision === "approve" || r.decision === "decline") {
         const left = approvalsRef.current.filter((a) => a.id !== approval.id);
         approvalsRef.current = left;
@@ -370,7 +402,23 @@ export default function App() {
     }
   }
 
+  // An approve was taken (202): the card stays, showing "Waiting for Touch ID…"
+  // with its buttons off, until the poll sees ToolBox's final result.
+  function keepConfirming(updated) {
+    const next = approvalsRef.current.map((a) => (a.id === updated.id ? { ...a, ...updated } : a));
+    approvalsRef.current = next;
+    setToolboxApprovals(next);
+  }
+
   function handleApprovalAnswered(updated) {
+    if (updated.status === "confirming") {
+      keepConfirming(updated);
+      stopListeningForAnswer();
+      cancelListenOnce().catch(() => {});
+      if (voiceConfigRef.current.enabled) speak(CONFIRM_SPOKEN, voiceConfigRef.current.tts_voice).catch(() => {});
+      return;
+    }
+    if (updated.outcome && updated.outcome !== "ok" && updated.detail) showApprovalNotice(updated.detail);
     const left = approvalsRef.current.filter((a) => a.id !== updated.id);
     approvalsRef.current = left;
     setToolboxApprovals(left);
@@ -629,6 +677,7 @@ export default function App() {
           toolboxApprovals={toolboxApprovals}
           approvalVoice={approvalVoice}
           onApprovalAnswered={handleApprovalAnswered}
+          approvalNotice={approvalNotice}
         />
       </footer>
 

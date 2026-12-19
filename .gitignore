@@ -28,3 +28,6 @@ desktop/src-tauri/gen/
 
 # Logs
 *.log
+
+# The cook skill is global (~/.claude/skills/cook); never keep a project copy.
+.claude/skills/cook/

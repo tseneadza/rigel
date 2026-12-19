@@ -867,6 +867,20 @@ body[data-minimized="true"] {
 }
 .tb-card-said { font-size: 12px; color: var(--text-dim); margin: 6px 0 10px; }
 .tb-btns { display: flex; gap: 8px; align-items: center; }
+.tb-btns button:disabled { opacity: 0.4; cursor: not-allowed; }
+.tb-confirming {
+  display: inline-flex; align-items: center; gap: 8px;
+  margin: 0 0 10px; padding: 4px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; color: #ffc85a;
+  background: rgba(255, 200, 90, 0.14); border: 1px solid rgba(255, 200, 90, 0.5);
+}
+.tb-spinner {
+  width: 10px; height: 10px; border-radius: 50%;
+  border: 2px solid rgba(255, 200, 90, 0.35); border-top-color: #ffc85a;
+  animation: tb-spin 0.9s linear infinite;
+}
+@keyframes tb-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .tb-spinner { animation: none; } }
 .tb-btns button {
   border: none;
   border-radius: 8px;
