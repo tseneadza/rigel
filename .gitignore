@@ -31,3 +31,19 @@ desktop/src-tauri/gen/
 
 # The cook skill is global (~/.claude/skills/cook); never keep a project copy.
 .claude/skills/cook/
+
+# Local agent tooling and generated output (per-machine; never committed)
+.autoclaude/
+.claude/SKILLS.md
+.claude/approval-gate-validation/
+.claude/database-schema-integrity/
+.claude/desktop-sidecar-communication/
+.claude/intent-definition-integrity/
+.claude/launch.json
+.claude/voice-pipeline-integrity/
+.claude_agent_farm_backups/
+.claude_agent_farm_state.json
+.commitmsg.tmp
+.heartbeats/
+.verify-screenshots/
+Claude outputs/
