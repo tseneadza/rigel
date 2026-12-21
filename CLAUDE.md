@@ -1,5 +1,6 @@
 # Rigel — agent instructions
 
+**Project memory:** before working on this project, read `~/tonys-neural-vault-v2/Projects/rigel/rigel - memory.md`. It holds the durable facts for this project.
 Rigel is a voice-controlled desktop assistant: a Tauri + React/Vite desktop app (`desktop/`) and a Python
 sidecar (`sidecar/`). Read `docs/CONTINUATION.md` **before doing any work**; it is the handoff from the last session.
 
