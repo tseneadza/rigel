@@ -6,6 +6,20 @@ Read this first at the start of every Rigel session. Newest entry on top.
 
 ## Brain-down fix merged to main (2026-12-19)
 
+## Mockups and screenshots swept into the vault (2026-12-14)
+
+- Vault only (`~/tonys-neural-vault-v2/Projects/rigel/`); no code changed. Session note: `Sessions/2026/12/2026-12-14 - Rigel mockups and screenshots swept into the vault.md`.
+- Added to `Mockups/`: `toolbox-view-m2-v1` … `v8-layout`, `mockup-v11-settings`, `mockup-v12-enrollment` (byte-identical to `docs/mockups/`), and the 18 `.verify-screenshots/` PNGs as 1600 px JPEGs in `Mockups/screenshots/`. The "vault copies of mockups v4 to v8 and decision-log entries" item in the M2 entries (branch `feature/rigel-live-embed`) is DONE, and `.verify-screenshots/` can now be deleted.
+- `Rigel Mockups.md` has registers for all of them plus the brain-offline banner; the decision log (`00 - Raw/2026-11-18 - Rigel Mockup Decision Log.md`) has backfilled M2 and speaker-verification entries and the banner entry, which the banner session had written to the archived vault.
+- Verified: `cmp` on every copy; all register and PRD links resolve to files.
+- Cause of the drift: `CLAUDE.md` and the repo's `.claude/skills/capture-to-raw/SKILL.md` named `~/tonys-neural-vault/Rigel` (archived since 2026-12-07), so the banner notes landed there. FIXED (Tony approved, UNCOMMITTED): both now point at `~/tonys-neural-vault-v2` (`Projects/rigel/`, `Sessions/YYYY/MM/`, `00 - Raw/`, `Projects/rigel/Mockups/`) and say the old vault is read-only; the PRD mirror's "Vault home" line too.
+- Global `~/.claude/skills/capture-to-raw/SKILL.md` FIXED too (Tony approved, 2026-12-14; lives outside git, so nothing to commit): every project's new notes go to `~/tonys-neural-vault-v2/00 - Raw/` with `project:` set to the `projects.toml` key; the old vault is marked read-only. Verified with `cmp` and a grep on disk.
+- Repo copy `.claude/skills/capture-to-raw/` REMOVED (Tony approved, 2026-12-14; staged `git rm`, UNCOMMITTED), per the global rule that global skills are never copied into a project (same as the cook copy in `4adcb8a`). Rigel sessions now load only the global skill.
+
+---
+
+## Brain-down notice instead of silent stub fallback (2026-12-14)
+
 - MERGED: PR #5 (`fix/brain-fallback-notice`) merged to `main` as `b26ceff` on 2026-12-14. Commits: `ec7aed6` (brain-down notice in place of the stub reply) and `a6e531b` (every Anthropic SDK error, including `WorkloadIdentityError`, wrapped in `LLMError` at all four Claude call sites). `main` head is now `f857a73` (cook skill removed from the project and gitignored).
 - Still open:
   1. Rigel is not answering: the Anthropic key is at its usage limit until 2027-01-01. Raise the limit at console.anthropic.com or switch the provider to Ollama.
