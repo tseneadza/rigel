@@ -4,6 +4,37 @@ Read this first at the start of every Rigel session. Newest entry on top.
 
 ---
 
+## God's Eye View floating windows: slice 1 (2026-12-22, in progress)
+
+**Latest (2026-12-22, about 02:30): Rigel can use God's Eye View on its own.** Committed to the feature branch for a draft PR; do not merge until the two NOT VERIFIED items below are checked.
+- Tony confirmed the view's buttons work in the app, then asked for Rigel to know about it.
+- Fixed phrases, no LLM (`brain._gods_eye_answer`): "open God's Eye View", "quakes near <place>". The desktop opens the window on an `open_globe` command.
+- AI brain (`tool_brain.py`): `gods_eye_call` (five read-only tools) and `gods_eye_open`. They are only offered when ToolBox is reachable, because `tool_brain.respond` pings it first.
+- A timeout is reported as slow, not offline. The view rechecks the globe every 10 s.
+- VERIFIED: "open God's Eye View" through the real `/chat` returned `open_globe`; a live "quakes near California" answer from the bridge with the new code.
+- NOT VERIFIED: the window opening from a spoken or typed request, and the AI brain choosing these tools live. Ollama (qwen3.5:9b, port 12434) timed out after 60 s with the Mac at 17 of 18 GB swap; Claude is at its usage limit until 2027-01-01. Both are covered only by tests with a scripted model.
+- Under that load, desktop tests hit time limits; they pass once it eases. Not a code fault.
+
+- Mockup v1 approved by Tony (2026-12-22). Mockup, register and decision log are in the vault (`Projects/rigel/Mockups/gods-eye-view-floating-windows-v1.html`). PRD: `Projects/rigel/Rigel - God's Eye View Floating Windows PRD.md`.
+- Decisions: Rigel calls God's Eye View **straight through its stdio bridge**, not ToolBox (so ToolBox approvals do not cover these calls). Globe window plus result cards. Result cards: one generic card for every tool (decision (a), set by the coordinator).
+- Branch: `feature/gods-eye-view-floating-windows`.
+- DONE: `sidecar/gods_eye.py`. `health()` checks `http://localhost:4173`. `call_tool()` starts `node server/mcp/stdio.js --api-base ...` over MCP stdio for one call, and returns `{ok, tool, data, summary, error}`. Offline returns `Globe offline ... Restart: launchctl kickstart -k gui/$(id -u)/com.fritz.gods-eye-view`. `to_card()` builds the one generic card (status complete / truncated / offline / error).
+- DONE: `sidecar/tests/test_gods_eye.py`, 9 tests, passing (`./.venv/bin/python -m pytest sidecar/tests/test_gods_eye.py -q`). The offline path is covered; parsing uses fake MCP results.
+- VERIFIED on the real path (2026-12-22): live `get_earthquakes` through the bridge returned a real summary and JSON body, and the offline path gave the offline error. The offline card was checked by calling the function, not in the app.
+- Observed, not fixed: the bridge resolved the place name "Japan" to **Japan, Missouri** (`get_earthquakes` summary). Place geocoding is a bridge limit; pass a bbox or lat/lon for accuracy.
+- DONE (slice 2):
+  - Sidecar routes in `sidecar/app.py`: `GET /api/rigel/gods-eye/health` and `POST /api/rigel/gods-eye/call` (body `{tool, arguments}`, returns `{card}`). A blank tool name is a 400.
+  - Desktop: `desktop/src/components/GodsEyeView.jsx` is a new view, "God's Eye View", in the view dropdown (`App.jsx` VIEWS, routed in `ViewArea.jsx`). It shows health, an "Open globe" button, and one sample query that renders the generic card.
+  - `desktop/src/godsEyeWindow.js` opens the globe at localhost:4173 in its own Tauri `WebviewWindow` (label `gods-eye`, always on top). It does nothing outside Tauri.
+  - `desktop/src-tauri/capabilities/default.json` adds `core:webview:allow-create-webview-window` and `core:window:allow-set-focus`.
+- VERIFIED: sidecar routes through FastAPI TestClient (health 200; call 200 with a real card; blank tool 400). `npx vite build` passes. Desktop vitest 129 passed. Sidecar pytest 209 passed (includes the 9 new tests).
+- VERIFIED: `cargo check` in `desktop/src-tauri` passes (3m55s). Its build script validates the capability file, so the new identifiers are accepted by the installed Tauri version. Warnings are the existing ones in `src/voice/model.rs` and similar, not from this change.
+- The app was run with `npm run tauri dev`, and Tony confirmed the view's buttons work.
+- Installed desktop deps with `npm ci` in `desktop/` (gitignored `node_modules`). `npm` reported `fsevents` needs approval under the allow-scripts gate; left as is.
+- Next steps: (1) Tony says or types "open God's Eye View" and confirms the window opens; (2) test the AI brain's tools with a real model once the Mac has memory free; (3) then mark the PR ready and merge.
+
+---
+
 ## Brain-down fix merged to main (2026-12-19)
 
 - MERGED: PR #5 (`fix/brain-fallback-notice`) merged to `main` as `b26ceff` on 2026-12-14. Commits: `ec7aed6` (brain-down notice in place of the stub reply) and `a6e531b` (every Anthropic SDK error, including `WorkloadIdentityError`, wrapped in `LLMError` at all four Claude call sites). `main` head is now `f857a73` (cook skill removed from the project and gitignored).

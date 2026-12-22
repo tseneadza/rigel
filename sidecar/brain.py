@@ -201,6 +201,52 @@ TOOLBOX_OFFLINE_NOTE = (
 )
 
 
+# Anchored, so "don't open the globe" and "open globe.txt" don't match. Voice
+# and macOS smart quotes send a curly apostrophe.
+_GODS_EYE_OPEN = re.compile(
+    r"^(?:(?:hey|ok|okay)\s+)?(?:rigel[,\s]+)?(?:(?:please|can you|could you|would you)\s+)*"
+    r"(?:open|show|launch|bring up|pull up)\s+(?:up\s+|me\s+|the\s+)*"
+    r"(?:god['\u2019]?s eye(?: view)?|globe)(?:\s+(?:window|please|now|for me))*\s*[.!?]*$", re.I)
+_GODS_EYE_QUAKES = re.compile(
+    r"\b(?:quakes?|earthquakes?)\b.*?\b(?:near|in|around|at)\s+(?P<place>[A-Za-z][A-Za-z .,'-]{1,60})", re.I)
+
+
+_TRAILING_WHEN = re.compile(
+    r"\s+(?:today|tonight|now|right now|recently|lately|this week|please|"
+    r"(?:in|over|during)\s+the\s+(?:last|past)\b.*)\s*[.,?!]*$", re.I)
+
+
+def _gods_eye_answer(text: str) -> dict | None:
+    """Deterministic God's Eye View intents: no LLM, so they work while the brain is offline.
+
+    - "open God's Eye View" / "show the globe": a window-open command the desktop acts on.
+    - "quakes near <place>": one direct bridge call (no ToolBox), answered from its card.
+    Returns None when the text is not a God's Eye View request.
+    """
+    from sidecar import gods_eye
+
+    if _GODS_EYE_OPEN.search(text):
+        return {"reply": "Opening God's Eye View.",
+                "commands": [{"action": "open_globe", "args": {}}]}
+
+    m = _GODS_EYE_QUAKES.search(text)
+    if m:
+        place = _TRAILING_WHEN.sub("", m.group("place")).strip(" .,?!")
+        if not place or re.match(r"(?:the\s+)?(?:last|past)\b", place, re.I):
+            return None  # "quakes in the last 24 hours" names a time, not a place
+        card = gods_eye.to_card(gods_eye.call_tool(
+            "get_earthquakes", {"area": {"place": place}, "limit": 5}))
+        if card["status"] == "offline":
+            return {"reply": f"God's Eye View is offline. {card['detail']}"}
+        if card["status"] == "error":
+            return {"reply": f"God's Eye View couldn't answer that: {card['detail']}"}
+        note = " The list is truncated." if card["status"] == "truncated" else ""
+        strongest = f" Strongest: {card['detail']}." if card.get("detail") else ""
+        return {"reply": f"Quakes near {place}, last 24 hours: {card['headline']}.{strongest}{note}"}
+
+    return None
+
+
 def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict | None,
                        history: list[dict] | None = None) -> dict:
     """``respond()`` plus ToolBox tool use. Returns ``{reply, commands,
@@ -219,6 +265,10 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
     out = {"reply": "Standing by.", "commands": [], "tool_steps": [], "toolbox": {"state": "disabled"}}
     if not text:
         return out
+
+    gods_eye_answer = _gods_eye_answer(text)
+    if gods_eye_answer is not None:
+        return {**out, **gods_eye_answer}
 
     running_apps_reply = _running_apps_reply(text)
     if running_apps_reply is not None:

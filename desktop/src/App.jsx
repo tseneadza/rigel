@@ -4,6 +4,7 @@ import ChatConsole from "./components/ChatConsole.jsx";
 import SettingsPanel from "./components/SettingsPanel.jsx";
 import BrainChip from "./components/BrainChip.jsx";
 import ViewArea from "./components/ViewArea.jsx";
+import { openGlobeWindow } from "./godsEyeWindow.js";
 import RunningApps from "./components/RunningApps.jsx";
 import ConversationControls from "./components/ConversationControls.jsx";
 import HistoryPanel from "./components/HistoryPanel.jsx";
@@ -66,6 +67,7 @@ const VIEWS = [
   { id: "chat", label: "Agent Chat" },
   { id: "toolbox", label: "Toolbox" },
   { id: "presentation", label: "Presentation" },
+  { id: "gods-eye", label: "God's Eye View" },
 ];
 const DOCKED_DIAMETER_PX = 120;
 
@@ -461,6 +463,10 @@ export default function App() {
     const pending = (res.commands || []).filter((c) => c.status === "pending");
     if (pending.length > 0) {
       setPendingCommands((prev) => [...prev, ...pending]);
+    }
+    // "open God's Eye View" from the brain or voice: open the globe window here.
+    if ((res.commands || []).some((c) => c.action === "open_globe" && c.status === "done")) {
+      openGlobeWindow().catch(() => {});
     }
     const shouldSpeak = source === "voice" || voiceConfigRef.current.speak_typed_replies;
     if (shouldSpeak) {

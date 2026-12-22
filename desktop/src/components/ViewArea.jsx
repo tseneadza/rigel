@@ -4,7 +4,11 @@
  * old ToolBoxMap / ToolBoxScene). Presentation is still a placeholder.
  */
 import ToolBoxLive from "./ToolBoxLive.jsx";
+import GodsEyeView from "./GodsEyeView.jsx";
 export default function ViewArea({ view, toolbox }) {
+  if (view === "gods-eye") {
+    return <GodsEyeView />;
+  }
   if (view === "toolbox") {
     return (
       <section className="view-area view-area--embed" aria-label="Toolbox view">

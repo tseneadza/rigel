@@ -206,6 +206,13 @@ def chat(body: ChatIn) -> dict:
 
     logged = []
     for cmd in commands:
+        if cmd["action"] == "open_globe":
+            # Opens the desktop's God's Eye View window. Nothing runs on the OS side.
+            logged.append({"id": db.log_command(action="open_globe", args={}, status="done",
+                                                 detail="Opened God's Eye View.", turn_id=user_turn_id),
+                           "action": "open_globe", "args": {}, "status": "done",
+                           "detail": "Opened God's Eye View."})
+            continue
         try:
             resolved_args = executor.preview(cmd["action"], cmd["args"])
         except executor.UnsafeCommandError as e:
@@ -317,6 +324,30 @@ def save_toolbox_config(body: ToolBoxConfig) -> dict:
     db.set_setting("toolbox_config", cfg)
     _start_approval_channel()
     return {"ok": True}
+
+
+class GodsEyeCall(BaseModel):
+    tool: str
+    arguments: dict = {}
+
+
+@app.get("/api/rigel/gods-eye/health")
+def gods_eye_health() -> dict:
+    from sidecar import gods_eye
+
+    up, detail = gods_eye.health()
+    return {"up": up, "detail": detail, "restart": gods_eye.RESTART_COMMAND, "url": gods_eye.api_base()}
+
+
+@app.post("/api/rigel/gods-eye/call")
+def gods_eye_call(body: GodsEyeCall) -> dict:
+    """Run one God's Eye View tool directly (no ToolBox) and return its generic card."""
+    from sidecar import gods_eye
+
+    if not body.tool.strip():
+        raise HTTPException(status_code=400, detail="tool is required")
+    response = gods_eye.call_tool(body.tool, body.arguments)
+    return {"card": gods_eye.to_card(response)}
 
 
 @app.get("/api/rigel/toolbox/status")
