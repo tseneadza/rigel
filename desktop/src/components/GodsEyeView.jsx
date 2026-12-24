@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { callGodsEye, getGodsEyeHealth } from "../api.js";
 import { openGlobeWindow } from "../godsEyeWindow.js";
+import GlobeCard from "./GlobeCard.jsx";
 
 // One sample query so the view can show a real result on the real path.
 const SAMPLE = { tool: "get_earthquakes", args: { area: { place: "California" }, limit: 5 } };
@@ -64,17 +65,7 @@ export default function GodsEyeView() {
           Quakes, California (last 24 h)
         </button>
       </div>
-      {card && (
-        <article className={`gods-eye-card gods-eye-card--${card.status}`} aria-label="Result card">
-          <h3>{card.title}</h3>
-          {card.headline != null && <div className="gods-eye-headline">{card.headline}</div>}
-          {card.detail && <div>{card.detail}</div>}
-          {card.time && <div className="gods-eye-meta">{card.time}</div>}
-          <div className="gods-eye-meta">
-            {card.source} · {card.status}
-          </div>
-        </article>
-      )}
+      {card && <GlobeCard card={card} />}
     </section>
   );
 }

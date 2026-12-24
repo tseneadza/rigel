@@ -2,31 +2,112 @@
  * Opens God's Eye View's globe (http://localhost:4173) in its own floating
  * window. Like nativeWindow.js, it does nothing outside a Tauri webview (the
  * plain browser dev preview), so callers can use it without guarding.
+ *
+ * The window first opens beside Rigel's, so it doesn't cover the result cards,
+ * and after that wherever Tony last left it.
  */
 const GLOBE_URL = "http://localhost:4173";
+const LABEL = "gods-eye";
+const BOUNDS_KEY = "rigel.godsEyeWindow";
+const DEFAULT_SIZE = { width: 760, height: 520 };
+const GAP = 12;
 const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-let openedWindow = null;
+export function savedBounds() {
+  try {
+    const b = JSON.parse(localStorage.getItem(BOUNDS_KEY));
+    return ["x", "y", "width", "height"].every((k) => Number.isFinite(b?.[k])) && b.width > 100 && b.height > 100
+      ? b
+      : null;
+  } catch {
+    return null;
+  }
+}
 
-/** Returns true when a window was opened (or focused), false outside Tauri. */
-export async function openGlobeWindow(url = GLOBE_URL) {
+/** Whether enough of the window's title bar is on one of the screens to grab it. */
+export function onScreen(b, screens) {
+  return screens.some(
+    (s) => b.x + b.width > s.x + 80 && b.x < s.x + s.width - 80 && b.y >= s.y && b.y < s.y + s.height - 40
+  );
+}
+
+/** Right of Rigel's window, else left of it, else against the screen's right edge. */
+export function besideRigel(rigel, screen, size = DEFAULT_SIZE) {
+  const right = rigel.x + rigel.width + GAP;
+  const left = rigel.x - size.width - GAP;
+  const x =
+    right + size.width <= screen.x + screen.width
+      ? right
+      : left >= screen.x
+        ? left
+        : screen.x + screen.width - size.width;
+  const y = Math.max(screen.y, Math.min(rigel.y, screen.y + screen.height - size.height));
+  return { x, y, ...size };
+}
+
+const logical = (position, size, scale) => ({
+  x: position.x / scale,
+  y: position.y / scale,
+  width: size.width / scale,
+  height: size.height / scale,
+});
+
+async function startBounds() {
+  const { getCurrentWindow, availableMonitors, currentMonitor } = await import("@tauri-apps/api/window");
+  const saved = savedBounds();
+  if (saved) {
+    const screens = (await availableMonitors()).map((m) => logical(m.position, m.size, m.scaleFactor));
+    if (onScreen(saved, screens)) return saved;
+  }
+  const win = getCurrentWindow();
+  const [position, size, scale, monitor] = await Promise.all([
+    win.outerPosition(),
+    win.outerSize(),
+    win.scaleFactor(),
+    currentMonitor(),
+  ]);
+  if (!monitor) return DEFAULT_SIZE;
+  return besideRigel(logical(position, size, scale), logical(monitor.position, monitor.size, monitor.scaleFactor));
+}
+
+async function rememberBounds(win) {
+  const save = async () => {
+    try {
+      if (await win.isMinimized()) return;
+      const [position, size, scale] = await Promise.all([win.outerPosition(), win.innerSize(), win.scaleFactor()]);
+      localStorage.setItem(BOUNDS_KEY, JSON.stringify(logical(position, size, scale)));
+    } catch {
+      // the window closed while we were asking
+    }
+  };
+  await win.onMoved(save);
+  await win.onResized(save);
+}
+
+/**
+ * Opens the globe, on `url` when given (a view one of its tools made). An open
+ * window is brought forward and moved to that view. Returns false outside Tauri.
+ */
+export async function openGlobeWindow(url) {
   if (!isTauri()) return false;
   const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
-  if (openedWindow) {
-    try {
-      await openedWindow.setFocus();
-      return true;
-    } catch {
-      openedWindow = null; // the window was closed; open a new one
+  const open = await WebviewWindow.getByLabel(LABEL);
+  if (open) {
+    if (url) {
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke("globe_navigate", { url });
     }
+    await open.unminimize().catch(() => {});
+    await open.setFocus();
+    return true;
   }
-  openedWindow = new WebviewWindow("gods-eye", {
-    url,
+  const win = new WebviewWindow(LABEL, {
+    url: url || GLOBE_URL,
     title: "God's Eye View",
-    width: 760,
-    height: 520,
+    ...(await startBounds().catch(() => DEFAULT_SIZE)),
     resizable: true,
     alwaysOnTop: true,
   });
+  win.once("tauri://created", () => rememberBounds(win).catch(() => {}));
   return true;
 }

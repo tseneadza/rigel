@@ -1,3 +1,4 @@
+mod globe_link;
 mod toolbox_link;
 mod voice;
 
@@ -22,6 +23,7 @@ pub fn run() {
       voice::voice_cancel_listen_once,
       voice::voice_set_wake_word_muted,
       toolbox_link::toolbox_open,
+      globe_link::globe_navigate,
     ])
     .setup(|app| {
       // Logging is on in release builds too: the voice pipeline can only be

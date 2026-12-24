@@ -163,6 +163,7 @@ from sidecar import tool_brain  # noqa: E402
 def test_runner_calls_the_bridge_and_records_the_step(monkeypatch):
     monkeypatch.setattr(gods_eye, "call_tool", lambda t, a, base=None: {
         "ok": True, "tool": t, "summary": "1 quake", "data": {"rows": [{"place": "Honshu"}]}, "error": None})
+    monkeypatch.setattr(gods_eye, "catalog", lambda: {"get_earthquakes": {"description": "", "input_schema": {}}})
     runner = tool_brain._Runner("http://unused")
     text, is_error = runner.run("gods_eye_call", {"tool": "get_earthquakes", "arguments": {"area": {"place": "Tokyo"}}})
     assert not is_error and "Honshu" in text
@@ -172,7 +173,8 @@ def test_runner_calls_the_bridge_and_records_the_step(monkeypatch):
 
 def test_runner_refuses_tools_outside_the_list(monkeypatch):
     monkeypatch.setattr(gods_eye, "call_tool", lambda *a, **k: (_ for _ in ()).throw(AssertionError("called")))
-    text, is_error = tool_brain._Runner("http://unused").run("gods_eye_call", {"tool": "find_alpr_cameras", "arguments": {}})
+    monkeypatch.setattr(gods_eye, "catalog", lambda: {"get_earthquakes": {"description": "", "input_schema": {}}})
+    text, is_error = tool_brain._Runner("http://unused").run("gods_eye_call", {"tool": "panel_request", "arguments": {}})
     assert is_error and "not available" in text
 
 

@@ -9,6 +9,7 @@ import { sendChat } from "../api.js";
 import CommandApproval from "./CommandApproval.jsx";
 import ToolBoxApproval from "./ToolBoxApproval.jsx";
 import ToolSteps from "./ToolSteps.jsx";
+import GlobeCard from "./GlobeCard.jsx";
 
 export default function ChatConsole({
   turns,
@@ -79,6 +80,7 @@ export default function ChatConsole({
                 <span className="line-who">{t.role === "user" ? "You" : "Rigel"}</span>
                 <span className="line-text">{t.text}</span>
               </div>
+              {t.cards?.map((c, j) => <GlobeCard key={j} card={c} />)}
             </div>
           ))
         )}

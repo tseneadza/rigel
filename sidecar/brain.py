@@ -211,6 +211,15 @@ _GODS_EYE_QUAKES = re.compile(
     r"\b(?:quakes?|earthquakes?)\b.*?\b(?:near|in|around|at)\s+(?P<place>[A-Za-z][A-Za-z .,'-]{1,60})", re.I)
 
 
+# "Can you show me those airlines on the God's Eye View globe?" At most one
+# word after "those": "those Delta flights" is a choice the AI brain has to make.
+_GODS_EYE_SHOW_LAST = re.compile(
+    r"^(?:(?:hey|ok|okay)\s+)?(?:rigel[,\s]+)?(?:(?:please|can you|could you|would you|now)\s+)*"
+    r"(?:show|put|display|plot|open)\s+(?:me\s+)?(?:(?:all|both)\s+(?:of\s+)?)?(?:those|these|them|that|it)"
+    r"(?:\s+[a-z]+)?\s+(?:up\s+)?(?:on|in)\s+(?:the\s+)?"
+    r"(?:god['\u2019]?s eye(?: view)?(?: globe)?|globe)(?:\s+(?:please|now|for me))*\s*[.!?]*$", re.I)
+
+
 _TRAILING_WHEN = re.compile(
     r"\s+(?:today|tonight|now|right now|recently|lately|this week|please|"
     r"(?:in|over|during)\s+the\s+(?:last|past)\b.*)\s*[.,?!]*$", re.I)
@@ -220,6 +229,7 @@ def _gods_eye_answer(text: str) -> dict | None:
     """Deterministic God's Eye View intents: no LLM, so they work while the brain is offline.
 
     - "open God's Eye View" / "show the globe": a window-open command the desktop acts on.
+    - "show those on the globe": the last result with places in it, framed on the globe and listed.
     - "quakes near <place>": one direct bridge call (no ToolBox), answered from its card.
     Returns None when the text is not a God's Eye View request.
     """
@@ -229,20 +239,29 @@ def _gods_eye_answer(text: str) -> dict | None:
         return {"reply": "Opening God's Eye View.",
                 "commands": [{"action": "open_globe", "args": {}}]}
 
+    if _GODS_EYE_SHOW_LAST.search(text):
+        shown = gods_eye.show_last()
+        if shown is not None:   # nothing to show: let the brain work out what was meant
+            return {"reply": shown["text"], "cards": [shown["card"]],
+                    "commands": [gods_eye.open_command(shown["url"])] if shown["ok"] else []}
+
     m = _GODS_EYE_QUAKES.search(text)
     if m:
         place = _TRAILING_WHEN.sub("", m.group("place")).strip(" .,?!")
         if not place or re.match(r"(?:the\s+)?(?:last|past)\b", place, re.I):
             return None  # "quakes in the last 24 hours" names a time, not a place
-        card = gods_eye.to_card(gods_eye.call_tool(
-            "get_earthquakes", {"area": {"place": place}, "limit": 5}))
+        response = gods_eye.call_tool("get_earthquakes", {"area": {"place": place}, "limit": 5})
+        card = gods_eye.to_card(response)
+        if response["ok"]:
+            gods_eye.remember("get_earthquakes", response["data"], response.get("summary") or "")
         if card["status"] == "offline":
-            return {"reply": f"God's Eye View is offline. {card['detail']}"}
+            return {"reply": f"God's Eye View is offline. {card['detail']}", "cards": [card]}
         if card["status"] == "error":
-            return {"reply": f"God's Eye View couldn't answer that: {card['detail']}"}
+            return {"reply": f"God's Eye View couldn't answer that: {card['detail']}", "cards": [card]}
         note = " The list is truncated." if card["status"] == "truncated" else ""
         strongest = f" Strongest: {card['detail']}." if card.get("detail") else ""
-        return {"reply": f"Quakes near {place}, last 24 hours: {card['headline']}.{strongest}{note}"}
+        return {"reply": f"Quakes near {place}, last 24 hours: {card['headline']}.{strongest}{note}",
+                "cards": [card]}
 
     return None
 
@@ -256,13 +275,13 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
     Ollama model can't do tool calls), or 'disabled'. Rigel's own
     deterministic answers and command intents behave exactly as in
     ``respond()``."""
-    from sidecar import tool_brain
+    from sidecar import gods_eye, tool_brain
     from sidecar.toolbox_client import ToolBoxUnavailable
 
     text = text.strip()
     toolbox_config = toolbox_config or {}
     provider = (llm_config or {}).get("provider", "stub")
-    out = {"reply": "Standing by.", "commands": [], "tool_steps": [], "toolbox": {"state": "disabled"}}
+    out = {"reply": "Standing by.", "commands": [], "tool_steps": [], "toolbox": {"state": "disabled"}, "cards": []}
     if not text:
         return out
 
@@ -284,7 +303,7 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
     commands: list[dict] = []
     if enabled and supported:
         try:
-            reply, commands, steps = tool_brain.respond(text, llm_config, toolbox_config, history)
+            reply, commands, steps = tool_brain.respond(text, llm_config, toolbox_config, history, cards=out["cards"])
         except ToolBoxUnavailable as e:
             logger.warning("ToolBox unavailable (%s); answering without tools.", e)
             out["toolbox"] = {"state": "offline", "detail": str(e)}
@@ -301,6 +320,19 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
         out["toolbox"] = {"state": "unsupported",
                           "detail": f"{provider} can't use tools" if provider != "ollama"
                           else f"{llm_config.get('ollama_model')} doesn't support tool calling"}
+
+    # ToolBox off or down doesn't take the globe with it: Rigel reaches that directly.
+    if reply is None and supported and out["toolbox"]["state"] in ("disabled", "offline") \
+            and not out["tool_steps"] and gods_eye.health()[0]:
+        try:
+            reply, commands, steps = tool_brain.respond(
+                text, llm_config, toolbox_config, history, use_toolbox=False, cards=out["cards"])
+        except llm_providers.LLMError as e:
+            logger.warning("Globe-only tool brain failed (%s); falling back.", e)
+        else:
+            out["tool_steps"] = [s.public() for s in steps]
+            if provider == "claude":
+                commands = _with_app_commands(commands, text, llm_config)
 
     if reply is None:
         extra = TOOLBOX_OFFLINE_NOTE if out["toolbox"]["state"] == "offline" else ""

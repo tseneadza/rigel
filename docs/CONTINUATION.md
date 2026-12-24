@@ -4,6 +4,35 @@ Read this first at the start of every Rigel session. Newest entry on top.
 
 ---
 
+## Rigel can use all of God's Eye View, and "show those on the globe" works (2026-12-24, in review)
+
+Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floating-windows` (PR #14). Tony approved mockup v2 (`gods-eye-view-floating-windows-v2.html`, in the vault's `Projects/rigel/Mockups/`): result cards beside the globe, for any result with a location.
+
+**Done**
+- `sidecar/gods_eye.py`: reads the globe's tool list live (`catalog()`), so all of its read-only tools are offered in place of a fixed five. On 2026-12-24 that was 32 usable tools (33 listed; `panel_request` is for the globe's own panel) and 39 layer ids. A tool that isn't read-only is not offered.
+- The last result that has a location is remembered in memory, from the globe or from ToolBox. New Chat clears it, and so does a sidecar restart.
+- "Show me those on the globe" works without the LLM (`brain._GODS_EYE_SHOW_LAST`). The globe opens on the area with the right layer on, the results are listed on a card, and aircraft no longer in the live feed are named.
+- `tool_brain.py`: `gods_eye_tools`, `gods_eye_call`, `gods_eye_show_last`, `gods_eye_open`. They work when ToolBox is off or down.
+- Desktop: `GlobeCard.jsx` (cards in chat); the globe window opens beside Rigel, remembers its position and moves when asked for a new view (`src-tauri/src/globe_link.rs`, limited to `http://localhost:4173` and the `gods-eye` window).
+- Fixed: errors from the bridge were read as successes. The installed `mcp` library names the field `is_error`; the code read `isError`.
+
+**Verified (cloud container)**
+- Whole flow through `/api/rigel/chat` against the real globe app and bridge, with a scripted model and three stubbed flights (OpenSky is blocked there): search, one flight dropped from the feed, "Can you show me those airlines on the God's Eye View globe?", then the same request with the globe unreachable.
+- The returned link moved the real globe page to Atlanta in headless Chromium. The cards were checked in Rigel's real UI in the browser.
+- Desktop vitest 138 passed; `vite build` passes. Sidecar: 182 passed, 62 failed. All 62 fail with `ModuleNotFoundError: toolbox_approvals` (it lives in the ToolBox repo), and they failed the same way before this work.
+- Rust: `globe_link.rs` compiles and its tests pass in a cut-down crate without the voice code.
+
+**Not verified: check on the Mac**
+1. `cargo check` on the full app (the `ort` binaries could not be downloaded in the container), and the 62 tests above.
+2. In the app: ask what is flying over Atlanta, then "show me those on the globe". The globe window should open beside Rigel and move there. Ask about another place and check that the same window moves.
+3. A real model choosing the tools (Claude is at its usage limit until 2027-01-01).
+
+**Limits:** ToolBox results over 8,000 characters are cut before they reach this code, so they can't be shown afterwards. The globe has no tool for filtering by airline, weather replay or camera tours.
+
+**Next:** Tony decides whether to add markers on the globe as well as cards; `gods_eye.view_for` is the place to add them (the globe takes up to 24). Merge PR #14 first, then this one.
+
+---
+
 ## God's Eye View floating windows: slice 1 (2026-12-22, in progress)
 
 **Latest (2026-12-22, about 02:30): Rigel can use God's Eye View on its own.** Committed to the feature branch for a draft PR; do not merge until the two NOT VERIFIED items below are checked.
