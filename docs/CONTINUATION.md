@@ -19,7 +19,7 @@ Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floatin
 **Verified (cloud container)**
 - Whole flow through `/api/rigel/chat` against the real globe app and bridge, with a scripted model and three stubbed flights (OpenSky is blocked there): search, one flight dropped from the feed, "Can you show me those airlines on the God's Eye View globe?", then the same request with the globe unreachable.
 - The returned link moved the real globe page to Atlanta in headless Chromium. The cards were checked in Rigel's real UI in the browser.
-- Desktop vitest 138 passed; `vite build` passes. Sidecar: 327 passed, 62 failed. All 62 fail with `ModuleNotFoundError: toolbox_approvals` (it lives in the ToolBox repo), and they failed the same way before this work.
+- Desktop vitest 138 passed; `vite build` passes. Sidecar: 336 passed, 62 failed. All 62 fail with `ModuleNotFoundError: toolbox_approvals` (it lives in the ToolBox repo), and they failed the same way before this work.
 - Rust: `globe_link.rs` compiles and its tests pass in a cut-down crate without the voice code.
 
 **Fixed after the first run on the Mac (2026-12-24)**
@@ -33,6 +33,7 @@ Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floatin
 - `sidecar/globe_intents.py` recognizes flights, ships, satellites, hazards, layers, moving to a place and more. Phrases, limits and what still needs the model: `docs/features/gods-eye-view.md`. Only the sidecar changed; the desktop app needs no rebuild.
 - Checked: nine requests in a row through `/api/rigel/chat` and the real bridge with the model blocked, 0.2 to 1 s each (stand-in flights and place lookup). Every call matches the globe's own input schemas.
 - On the Mac's globe, ships and traffic fail and active fires and air quality ask for a key.
+- Second Mac test: these worked through chat in about 0.4 to 2.5 s. Fixed after it: "track CAL5345" (any listed callsign now works). The ISS time was right: the globe gave 13:30:16 UTC, which is 8:30 AM Eastern.
 
 **Not verified: check on the Mac**
 1. `cargo check` on the full app (the `ort` binaries could not be downloaded in the container), and the 62 tests above.

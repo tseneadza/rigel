@@ -164,6 +164,9 @@ _ONE_FLIGHT = re.compile(
     r"^(?P<verb>track|follow|find|locate|show\s+me|where(?:'s|\s+is))\s+(?:(?P<flight>flight)\s+)?"
     rf"(?P<airline>{'|'.join(sorted(_AIRLINE_CODE, key=len, reverse=True))}|[a-z]{{3}})"
     r"(?:\s+air\s?lines?|\s+airways)?\s*(?:flight\s+)?(?P<number>\d{1,4}[a-z]?)$", re.I)
+# A callsign as Rigel lists it: CAL5345, BAW27K, or a tail number like N883AE.
+_CALLSIGN = re.compile(r"[a-z]{3}\d{1,4}[a-z]{0,2}|n\d{1,5}[a-z]{0,2}", re.I)
+_BY_CALLSIGN = re.compile(r"^(?P<verb>track|follow|find|locate|show\s+me|where(?:'s|\s+is))\s+(?P<flight>flight\s+)?(?P<name>[a-z0-9][a-z0-9 -]{1,11})$", re.I)
 _ONE_SHIP = re.compile(r"^(?:track|find|locate|show\s+me|where(?:'s|\s+is))\s+(?:the\s+)?(?:(?:cargo|cruise|container)\s+)?(?:ship|vessel|tanker)\s+"
                        r"(?:called\s+|named\s+)?(?P<name>[\w][\w .'-]{1,40})$", re.I)
 _FOLLOW_ISS = re.compile(rf"^(?:track|follow|show\s+me|where(?:'s|\s+is))\s+{_ISS}$", re.I)
@@ -433,23 +436,37 @@ def _globe_controls(text: str, globe: bool) -> dict[str, Any] | None:
     return None
 
 
-def _one_flight(m: re.Match, globe: bool) -> dict[str, Any] | None:
+def _callsign(text: str) -> tuple[str, str] | None:
+    """``(verb, callsign)`` when one flight is asked for, or None."""
+    if m := _BY_CALLSIGN.match(text):
+        verb, name = m.group("verb").lower(), re.sub(r"[ -]", "", m.group("name")).upper()
+        rows = (gods_eye.last() or {}).get("rows") or []
+        listed = name in {str(r.get("callsign") or "").strip().upper() for r in rows} - {""}
+        # "find abc123" could be anything, unless Rigel just listed it.
+        if listed or (_CALLSIGN.fullmatch(m.group("name")) and (m.group("flight") or verb in ("track", "follow"))):
+            return verb, name
+    m = _ONE_FLIGHT.match(text)
+    if not m:
+        return None
     spoken = m.group("airline").lower()
     code = _AIRLINE_CODE.get(spoken) or spoken.upper()
     if not m.group("flight") and code not in AIRLINES:
-        return None   # "find abc 123" could be anything
-    callsign = f"{code}{m.group('number').upper()}"
+        return None
+    return m.group("verb").lower(), f"{code}{m.group('number').upper()}"
+
+
+def _one_flight(verb: str, callsign: str, globe: bool) -> dict[str, Any]:
     response = gods_eye.call_tool("find_aircraft", {"callsign": callsign})
     if not response["ok"]:
         return _failed(response)
     rows = (response["data"] or {}).get("rows") or []
-    row = next((r for r in rows if str(r.get("callsign") or "").upper() == callsign), None)
+    row = next((r for r in rows if str(r.get("callsign") or "").strip().upper() == callsign), None)
     if row is None:
         return _say(f"{callsign} isn't in the live flight feed right now.")
     gods_eye.remember("find_aircraft", {**response["data"], "rows": [row], "total": 1, "returned": 1},
                       response.get("summary") or "")
     card = gods_eye.to_card({**response, "data": {**response["data"], "rows": [row], "total": 1, "returned": 1}})
-    follow = globe or m.group("verb").lower() in ("track", "follow")
+    follow = globe or verb in ("track", "follow")
     if not follow:
         return _say(f"{callsign} is in the air." if not row.get("on_ground") else f"{callsign} is on the ground.", [card])
     shown = _show({"follow": {"kind": "aircraft", "id": row["id"]}, "layers": ["flights"]},
@@ -464,8 +481,8 @@ def answer(text: str) -> dict[str, Any] | None:
     if _FOLLOW_ISS.match(text) and (globe or re.match(r"track|follow", text, re.I)):
         return _show({"camera": WHOLE_EARTH, "layers": ["satellites"], "follow": {"kind": "satellite", "id": "25544"}},
                      "Following the space station on the globe.")
-    if m := _ONE_FLIGHT.match(text):
-        return _one_flight(m, globe)
+    if flight := _callsign(text):
+        return _one_flight(*flight, globe)
     if m := _ONE_SHIP.match(text):
         return _search("find_vessel", {"name": m.group("name").strip()}, globe)
 

@@ -11,7 +11,7 @@ result there, or say "show me those on the globe" afterwards.
 | Ask about | For example |
 |---|---|
 | Flights | "what's flying over Atlanta", "which airlines are flying over Denver", "any military aircraft near Taiwan" |
-| One flight | "where is Delta 1480", "track flight UAL123" (opens the globe and follows it) |
+| One flight | "where is Delta 1480", "track CAL5345" (any callsign Rigel lists; opens the globe and follows it) |
 | Ships | "what ships are near Rotterdam", "oil tankers off the coast of Texas", "find the ship Ever Given" |
 | Satellites | "what satellites are above Atlanta", "Starlink satellites over Denver", "when is the next ISS pass over Tulsa", "follow the ISS" |
 | Hazards | "quakes near Tokyo", "wildfires in California", "are there any hurricanes right now", "air quality in Delhi" |

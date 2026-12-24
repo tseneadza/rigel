@@ -133,7 +133,7 @@ def test_other_globe_wordings(globe, text, tool, arguments):
     "how's traffic on my website", "what's the weather in Atlanta", "any quakes in the last 24 hours",
     # apps and settings on this Mac
     "turn on the radio", "turn on dark mode", "turn off the lights", "hide the dock", "show me the news",
-    "go to my downloads folder", "take me to settings", "zoom in", "fly to Paris", "track my package",
+    "go to my downloads folder", "take me to settings", "zoom in", "fly to Paris", "track my package", "track 1Z999AA10123456784", "find abc123", "track order 5521",
     "show me Safari", "find budget.xlsx", "where is my phone", "reset", "switch to normal mode",
     "show me the weather on the globe", "show those Delta flights on the globe", "find abc 123", "open Safari",
     "where is Paris", "turn on the toaster layer", "close the globe",
@@ -229,6 +229,27 @@ def test_tracking_a_flight_follows_it(globe):
     assert "isn't in the live flight feed" in globe_intents.answer("track United 9")["reply"]
 
 
+@pytest.mark.parametrize("text, callsign", [
+    ("Track CAL5345", "CAL5345"), ("follow cal5345", "CAL5345"), ("track BAW27K", "BAW27K"), ("track N883AE", "N883AE"),
+    ("track flight CAL5345 on the globe", "CAL5345")])
+def test_any_callsign_can_be_tracked(globe, text, callsign):
+    globe.replies["find_aircraft"] = ok("find_aircraft", {"total": 1, "returned": 1, "rows": [
+        {"id": "899123", "callsign": callsign, "lat": 33.6, "lon": -84.4}]})
+    answer = globe_intents.answer(text)
+    assert globe.calls[0] == ("find_aircraft", {"callsign": callsign})
+    assert answer["reply"] == f"Following {callsign} on the globe."
+
+
+def test_a_listed_callsign_is_known_however_it_is_said(globe):
+    rows = [{"id": "899123", "callsign": "CAL5345 ", "lat": 33.6, "lon": -84.4}, {"id": "a1", "callsign": "GOLD7", "lat": 33, "lon": -84}]
+    assert globe_intents.answer("where is gold 7") is None   # nothing listed yet, so it could be anything
+    for text, callsign in (("track CAL 5345", "CAL5345"), ("where is gold 7", "GOLD7")):
+        gods_eye.remember("aircraft_in_area", {"rows": rows})
+        globe.calls.clear()
+        globe_intents.answer(text)
+        assert globe.calls[0] == ("find_aircraft", {"callsign": callsign})
+
+
 def test_missing_keys_are_explained(globe):
     def fails(tool, error):
         globe.replies[tool] = {"ok": False, "tool": tool, "data": None, "error": error}
@@ -250,6 +271,8 @@ def test_times_are_local(monkeypatch):
     monkeypatch.setenv("TZ", "America/New_York")
     time.tzset()
     try:
+        # The pass the Mac's globe gave for Atlanta on 2026-12-24: 13:30 UTC is 8:30 AM Eastern.
+        assert "8:30 AM" in globe_intents._local_times("ISS (ZARYA) next rises over Atlanta at 2026-12-24T13:30:16.114Z")
         assert globe_intents._local_times("rises at 2020-12-24T13:30:16.114Z in the NNW") == \
             "rises at 8:30 AM on December 24 in the NNW"
     finally:
