@@ -226,8 +226,11 @@ def call_tool(tool: str, arguments: dict[str, Any] | None = None, base: str | No
     """Run one bridge tool (see ``_call_bridge``). Aircraft and ships asked for
     by the name of a small place are looked for around it, not only inside its
     boundary; the summary then says how far out."""
+    global _VIEW
     arguments = arguments or {}
     response = _call_bridge(tool, arguments, base)
+    if tool == SHOW_TOOL and response["ok"] and isinstance(response["data"], dict):
+        _VIEW = response["data"].get("view") or _VIEW
     area = _wider_area(tool, arguments, response["data"]) if response["ok"] else None
     if area is None:
         return response
@@ -235,7 +238,7 @@ def call_tool(tool: str, arguments: dict[str, Any] | None = None, base: str | No
     if not wider["ok"]:
         return response
     around = f"Searched within {MIN_TRAFFIC_RADIUS_KM} km (50 miles) of {arguments['area']['place']}."
-    return {**wider, "summary": f"{around} {wider.get('summary') or ''}".strip()}
+    return {**wider, "within_miles": 50, "summary": f"{around} {wider.get('summary') or ''}".strip()}
 
 
 def _call_bridge(tool: str, arguments: dict[str, Any], base: str | None = None) -> dict[str, Any]:
@@ -275,6 +278,14 @@ def _call_bridge(tool: str, arguments: dict[str, Any], base: str | None = None) 
 # ── the last result with places in it ("show those") ──────────────────────
 
 _LAST: dict[str, Any] | None = None
+_VIEW: dict[str, Any] | None = None   # the view last put on the globe
+
+
+def current_view() -> dict[str, Any] | None:
+    """Where Rigel last put the globe, with its layers. It doesn't know about
+    changes made by hand in the globe's window."""
+    return _VIEW
+
 
 _LAT_KEYS, _LON_KEYS = ("lat", "latitude"), ("lon", "lng", "longitude")
 
@@ -313,13 +324,19 @@ def remember(source: str, data: Any, summary: str = "") -> None:
     """Keep a result for a follow-up, if it has places in it. A globe search
     that found nothing is kept too: "those" must not mean the search before it."""
     global _LAST
-    rows = located_rows(data)[:MAX_REMEMBERED_ROWS]
-    if rows:
-        view = data.get("view") if isinstance(data, dict) and isinstance(data.get("view"), dict) else None
+    rows = located_rows({k: v for k, v in data.items() if k != "view"} if isinstance(data, dict) else data)
+    rows = rows[:MAX_REMEMBERED_ROWS]
+    view = data.get("view") if isinstance(data, dict) and isinstance(data.get("view"), dict) else None
+    found_nothing = isinstance(data, dict) and any(data.get(k) == [] for k in ("rows", "storms"))
+    if view and not rows and not found_nothing:
+        # Satellites overhead, traffic: no coordinates per row, but a view to open.
+        listed = data.get("rows")
+        rows = [r for r in listed if isinstance(r, dict)] if isinstance(listed, list) else []
+    if rows or (view and not found_nothing):
         info = {k: data[k] for k in ("total", "returned", "truncated", "breakdown", "source", "observed_at")
                 if isinstance(data, dict) and k in data}
         _LAST = {"source": source, "summary": summary, "rows": rows, "view": view, "info": info}
-    elif isinstance(data, dict) and data.get("rows") == []:
+    elif found_nothing:
         _LAST = {"source": source, "summary": summary, "rows": [], "view": None, "info": {}}
 
 
@@ -417,7 +434,7 @@ def show_last() -> dict[str, Any]:
         return {"ok": False, "url": None, "card": None,
                 "text": "I don't have any results to show on the globe yet. Ask me to look something up "
                         "first, like what's flying over Atlanta."}
-    if not result["rows"]:
+    if not result["rows"] and not result["view"]:
         return {"ok": False, "url": None, "card": None,
                 "text": "My last search found nothing, so there's nothing to show on the globe. "
                         f"{result['summary']}".strip()}
@@ -426,6 +443,8 @@ def show_last() -> dict[str, Any]:
         card = to_card(shown)
         return {"ok": False, "url": None, "card": card,
                 "text": f"I couldn't show that on the globe, but I still have the results. {shown['error']}"}
+    if not result["rows"]:
+        return {"ok": True, "url": (shown["data"] or {}).get("url"), "card": None, "text": "It's on the globe."}
     rows, missing, note = result["rows"], [], ""
     if _is_aircraft(result):
         split = split_by_feed(result)

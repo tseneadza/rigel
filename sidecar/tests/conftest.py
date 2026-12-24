@@ -10,3 +10,4 @@ def no_real_globe(monkeypatch, tmp_path):
     monkeypatch.setenv("GODS_EYE_VIEW_DIR", str(tmp_path / "no-globe"))
     monkeypatch.setattr(gods_eye, "_CATALOG", None)
     monkeypatch.setattr(gods_eye, "_LAST", None)
+    monkeypatch.setattr(gods_eye, "_VIEW", None)

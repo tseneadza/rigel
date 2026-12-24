@@ -207,8 +207,6 @@ _GODS_EYE_OPEN = re.compile(
     r"^(?:(?:hey|ok|okay)\s+)?(?:rigel[,\s]+)?(?:(?:please|can you|could you|would you)\s+)*"
     r"(?:open|show|launch|bring up|pull up)\s+(?:up\s+|me\s+|the\s+)*"
     r"(?:god['\u2019]?s eye(?: view)?|globe)(?:\s+(?:window|app|please|now|for me))*\s*[.!?]*$", re.I)
-_GODS_EYE_QUAKES = re.compile(
-    r"\b(?:quakes?|earthquakes?)\b.*?\b(?:near|in|around|at)\s+(?P<place>[A-Za-z][A-Za-z .,'-]{1,60})", re.I)
 
 
 # "Can you show me those airlines on the God's Eye View globe?" At most one
@@ -220,20 +218,15 @@ _GODS_EYE_SHOW_LAST = re.compile(
     r"(?:god['\u2019]?s eye(?: view)?(?: globe)?|globe)(?:\s+(?:please|now|for me))*\s*[.!?]*$", re.I)
 
 
-_TRAILING_WHEN = re.compile(
-    r"\s+(?:today|tonight|now|right now|recently|lately|this week|please|"
-    r"(?:in|over|during)\s+the\s+(?:last|past)\b.*)\s*[.,?!]*$", re.I)
-
-
 def _gods_eye_answer(text: str) -> dict | None:
     """Deterministic God's Eye View intents: no LLM, so they work while the brain is offline.
 
     - "open God's Eye View" / "show the globe": a window-open command the desktop acts on.
     - "show those on the globe": the last result with places in it, framed on the globe and listed.
-    - "quakes near <place>": one direct bridge call (no ToolBox), answered from its card.
+    - flights, ships, satellites, layers, moving to a place and more: see ``globe_intents``.
     Returns None when the text is not a God's Eye View request.
     """
-    from sidecar import gods_eye
+    from sidecar import globe_intents, gods_eye
 
     if _GODS_EYE_OPEN.search(text):
         return {"reply": "Opening God's Eye View.",
@@ -244,25 +237,7 @@ def _gods_eye_answer(text: str) -> dict | None:
         return {"reply": shown["text"], "cards": [shown["card"]] if shown["card"] else [],
                 "commands": [gods_eye.open_command(shown["url"])] if shown["ok"] else []}
 
-    m = _GODS_EYE_QUAKES.search(text)
-    if m:
-        place = _TRAILING_WHEN.sub("", m.group("place")).strip(" .,?!")
-        if not place or re.match(r"(?:the\s+)?(?:last|past)\b", place, re.I):
-            return None  # "quakes in the last 24 hours" names a time, not a place
-        response = gods_eye.call_tool("get_earthquakes", {"area": {"place": place}, "limit": 5})
-        card = gods_eye.to_card(response)
-        if response["ok"]:
-            gods_eye.remember("get_earthquakes", response["data"], response.get("summary") or "")
-        if card["status"] == "offline":
-            return {"reply": f"God's Eye View is offline. {card['detail']}", "cards": [card]}
-        if card["status"] == "error":
-            return {"reply": f"God's Eye View couldn't answer that: {card['detail']}", "cards": [card]}
-        note = " The list is truncated." if card["status"] == "truncated" else ""
-        strongest = f" Strongest: {card['detail']}." if card.get("detail") else ""
-        return {"reply": f"Quakes near {place}, last 24 hours: {card['headline']}.{strongest}{note}",
-                "cards": [card]}
-
-    return None
+    return globe_intents.answer(text)
 
 
 def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict | None,
