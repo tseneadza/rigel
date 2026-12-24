@@ -206,7 +206,7 @@ TOOLBOX_OFFLINE_NOTE = (
 _GODS_EYE_OPEN = re.compile(
     r"^(?:(?:hey|ok|okay)\s+)?(?:rigel[,\s]+)?(?:(?:please|can you|could you|would you)\s+)*"
     r"(?:open|show|launch|bring up|pull up)\s+(?:up\s+|me\s+|the\s+)*"
-    r"(?:god['\u2019]?s eye(?: view)?|globe)(?:\s+(?:window|please|now|for me))*\s*[.!?]*$", re.I)
+    r"(?:god['\u2019]?s eye(?: view)?|globe)(?:\s+(?:window|app|please|now|for me))*\s*[.!?]*$", re.I)
 _GODS_EYE_QUAKES = re.compile(
     r"\b(?:quakes?|earthquakes?)\b.*?\b(?:near|in|around|at)\s+(?P<place>[A-Za-z][A-Za-z .,'-]{1,60})", re.I)
 
@@ -241,9 +241,8 @@ def _gods_eye_answer(text: str) -> dict | None:
 
     if _GODS_EYE_SHOW_LAST.search(text):
         shown = gods_eye.show_last()
-        if shown is not None:   # nothing to show: let the brain work out what was meant
-            return {"reply": shown["text"], "cards": [shown["card"]],
-                    "commands": [gods_eye.open_command(shown["url"])] if shown["ok"] else []}
+        return {"reply": shown["text"], "cards": [shown["card"]] if shown["card"] else [],
+                "commands": [gods_eye.open_command(shown["url"])] if shown["ok"] else []}
 
     m = _GODS_EYE_QUAKES.search(text)
     if m:
@@ -346,6 +345,11 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
         commands = menu_commands
         if note:
             reply = f"{reply} {note}"
+    commands = [gods_eye.as_globe_command(c) for c in commands]
+    opens = [c for c in commands if c.get("action") == "open_globe"]
+    if len(opens) > 1:   # one window: keep the one with a view to open on
+        keep = next((c for c in opens if c["args"].get("url")), opens[0])
+        commands = [c for c in commands if c.get("action") != "open_globe" or c is keep]
     out["reply"], out["commands"] = reply, commands
     return out
 

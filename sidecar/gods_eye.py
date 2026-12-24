@@ -29,6 +29,7 @@ import json
 import logging
 import math
 import os
+import re
 import shutil
 import threading
 import urllib.error
@@ -45,6 +46,12 @@ HEALTH_TIMEOUT_S = 3.0
 SOURCE_NAME = "God's Eye View"
 RESTART_COMMAND = "launchctl kickstart -k gui/$(id -u)/com.fritz.gods-eye-view"
 SHOW_TOOL = "show_in_gods_eye_view"
+# A place name means its boundary to the globe. Atlanta's city limits reach
+# about 20 km and leave out its airport, so "flying over Atlanta" found nothing
+# (seen live 2026-12-24). Moving traffic is looked for at least this far out.
+AREA_TRAFFIC_TOOLS = ("aircraft_in_area", "vessels_in_area")
+MIN_TRAFFIC_RADIUS_KM = 80
+GROUND_PER_ALTITUDE = 0.55  # the globe's camera height for an area: radius / 0.55 (its src/tools/views.js)
 MAX_CARD_ROWS = 25          # the bridge's own default row limit
 MAX_REMEMBERED_ROWS = 200   # the bridge's own maximum
 MAX_FEED_LOOKUPS = 10       # aircraft looked up one by one when they left the area
@@ -200,7 +207,38 @@ def warm() -> None:
     threading.Thread(target=catalog, name="rigel-gods-eye", daemon=True).start()
 
 
+def _wider_area(tool: str, arguments: dict[str, Any], data: Any) -> dict[str, Any] | None:
+    """The area to search again when traffic was looked for by place name and
+    the place is small. None when the first answer already covers enough."""
+    area = arguments.get("area")
+    if tool not in AREA_TRAFFIC_TOOLS or not isinstance(area, dict) or not area.get("place"):
+        return None
+    view = data.get("view") if isinstance(data, dict) else None
+    camera = view.get("camera") if isinstance(view, dict) else None
+    center = _point(camera)
+    altitude = _number(camera, ("altitude_m",), math.inf) if center else None
+    if altitude is None or altitude * GROUND_PER_ALTITUDE / 1000 >= MIN_TRAFFIC_RADIUS_KM:
+        return None
+    return {"lat": center[0], "lon": center[1], "radius_km": MIN_TRAFFIC_RADIUS_KM}
+
+
 def call_tool(tool: str, arguments: dict[str, Any] | None = None, base: str | None = None) -> dict[str, Any]:
+    """Run one bridge tool (see ``_call_bridge``). Aircraft and ships asked for
+    by the name of a small place are looked for around it, not only inside its
+    boundary; the summary then says how far out."""
+    arguments = arguments or {}
+    response = _call_bridge(tool, arguments, base)
+    area = _wider_area(tool, arguments, response["data"]) if response["ok"] else None
+    if area is None:
+        return response
+    wider = _call_bridge(tool, {**arguments, "area": area}, base)
+    if not wider["ok"]:
+        return response
+    around = f"Searched within {MIN_TRAFFIC_RADIUS_KM} km (50 miles) of {arguments['area']['place']}."
+    return {**wider, "summary": f"{around} {wider.get('summary') or ''}".strip()}
+
+
+def _call_bridge(tool: str, arguments: dict[str, Any], base: str | None = None) -> dict[str, Any]:
     """Run one bridge tool. Always returns a dict; never raises for expected failures.
 
     Shape: ``{"ok": bool, "tool": str, "data": Any, "error": str | None}``.
@@ -221,7 +259,7 @@ def call_tool(tool: str, arguments: dict[str, Any] | None = None, base: str | No
             "error": f"Globe offline ({detail}). Restart: {RESTART_COMMAND}",
         }
     try:
-        result = asyncio.run(asyncio.wait_for(_call_once(tool, arguments or {}, base), CALL_TIMEOUT_S))
+        result = asyncio.run(asyncio.wait_for(_call_once(tool, arguments, base), CALL_TIMEOUT_S))
     except GodsEyeUnavailable as e:
         return {"ok": False, "tool": tool, "data": None, "error": str(e)}
     except Exception as e:  # noqa: BLE001 - surfaced to the window, not swallowed
@@ -272,7 +310,8 @@ def located_rows(data: Any) -> list[dict]:
 
 
 def remember(source: str, data: Any, summary: str = "") -> None:
-    """Keep a result for a follow-up, if it has places in it."""
+    """Keep a result for a follow-up, if it has places in it. A globe search
+    that found nothing is kept too: "those" must not mean the search before it."""
     global _LAST
     rows = located_rows(data)[:MAX_REMEMBERED_ROWS]
     if rows:
@@ -280,10 +319,13 @@ def remember(source: str, data: Any, summary: str = "") -> None:
         info = {k: data[k] for k in ("total", "returned", "truncated", "breakdown", "source", "observed_at")
                 if isinstance(data, dict) and k in data}
         _LAST = {"source": source, "summary": summary, "rows": rows, "view": view, "info": info}
+    elif isinstance(data, dict) and data.get("rows") == []:
+        _LAST = {"source": source, "summary": summary, "rows": [], "view": None, "info": {}}
 
 
 def last() -> dict[str, Any] | None:
-    return _LAST
+    """The last result with places in it, unless a later search found nothing."""
+    return _LAST if _LAST and _LAST["rows"] else None
 
 
 def forget() -> None:
@@ -364,14 +406,21 @@ def split_by_feed(result: dict[str, Any]) -> tuple[list[dict], list[dict], list[
     return present, missing, unchecked
 
 
-def show_last() -> dict[str, Any] | None:
+def show_last() -> dict[str, Any]:
     """Put the last located result on the globe and list it on a card.
 
-    Returns ``{ok, text, url, card}``, or None when there is nothing to show.
+    Returns ``{ok, text, url, card}``. With nothing to show, ``ok`` is False,
+    ``card`` is None and ``text`` says why.
     The globe is framed on the result with its layer on; nothing is marked."""
     result = _LAST
     if result is None:
-        return None
+        return {"ok": False, "url": None, "card": None,
+                "text": "I don't have any results to show on the globe yet. Ask me to look something up "
+                        "first, like what's flying over Atlanta."}
+    if not result["rows"]:
+        return {"ok": False, "url": None, "card": None,
+                "text": "My last search found nothing, so there's nothing to show on the globe. "
+                        f"{result['summary']}".strip()}
     shown = call_tool(SHOW_TOOL, view_for(result))
     if not shown["ok"]:
         card = to_card(shown)
@@ -406,6 +455,18 @@ def show_last() -> dict[str, Any] | None:
     listing = f"I listed {listed}{of or (f' of {count}' if listed < count else '')} {noun} beside it."
     return {"ok": True, "url": (shown["data"] or {}).get("url"), "card": card,
             "text": f"The globe is open on that area. {listing}{note}"}
+
+
+_GLOBE_NAME = re.compile(r"^(?:the\s+)?god['\u2019]?s[\s-]*eye(?:[\s-]*view)?(?:\s+(?:globe|app|window))?(?:\.app)?$", re.I)
+
+
+def as_globe_command(command: dict[str, Any]) -> dict[str, Any]:
+    """A model may ask to open God's Eye View as if it were a Mac app. It isn't
+    one: it's the globe window, which needs no approval."""
+    target = str((command.get("args") or {}).get("target") or "").strip()
+    if command.get("action") == "open_app" and _GLOBE_NAME.match(target):
+        return open_command()
+    return command
 
 
 def open_command(url: str | None = None) -> dict[str, Any]:

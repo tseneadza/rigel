@@ -133,9 +133,96 @@ def test_other_requests_are_left_to_the_brain(globe, text):
     assert brain._gods_eye_answer(text) is None
 
 
-def test_show_those_with_nothing_found_yet_is_left_to_the_brain(globe):
-    assert brain._gods_eye_answer("show those on the globe") is None
+def no_model(*args, **kwargs):
+    raise AssertionError("this must not need the model")
+
+
+@pytest.mark.parametrize("setup, reply", [
+    (lambda: None, "don't have any results to show"),
+    (lambda: gods_eye.remember("aircraft_in_area", {"total": 0, "rows": []}, "0 aircraft in Atlanta."),
+     "found nothing, so there's nothing to show on the globe. 0 aircraft in Atlanta."),
+])
+def test_show_those_with_nothing_to_show_says_so_without_the_model(monkeypatch, globe, setup, reply):
+    monkeypatch.setattr(llm_providers, "_ollama_request", no_model)
+    setup()
+    out = brain.respond_with_tools("show me those on the globe", LLM, {"enabled": True})
+    assert reply in out["reply"]
+    assert out["commands"] == [] and out["cards"] == [] and globe == []
+
+
+def test_an_empty_search_replaces_the_one_before_it(globe):
+    gods_eye.remember("aircraft_in_area", FLIGHTS)
+    gods_eye.remember("get_earthquakes", {"total": 0, "rows": []}, "0 earthquakes.")
+    assert gods_eye.last() is None
+    assert "found nothing" in brain._gods_eye_answer("show those on the globe")["reply"]
     assert globe == []
+
+
+def test_model_asking_for_the_last_result_is_told_there_is_none(globe):
+    runner = tool_brain._Runner(None)
+    text, _ = runner.run("gods_eye_show_last", {})
+    assert "don't have any results" in text
+    assert runner.cards == [] and not runner.open_globe
+
+
+# ── aircraft around a place, not only inside its boundary ──────────────────
+
+@pytest.fixture
+def bridge(monkeypatch):
+    """Answers a place name like the real globe did for Atlanta on 2026-12-24:
+    nothing inside the city limits, aircraft around it."""
+    calls, state = [], {"altitude_m": 38048, "wider_ok": True}
+
+    def call(tool, arguments, base=None):
+        calls.append(arguments)
+        if "place" in arguments["area"]:
+            return ok(tool, {"view": {"camera": {"lat": 33.7545, "lon": -84.3898,
+                                                 "altitude_m": state["altitude_m"]}},
+                             "total": 0, "rows": []}, "0 aircraft in the outline of Atlanta.")
+        if not state["wider_ok"]:
+            return {"ok": False, "tool": tool, "data": None, "error": "Flights HTTP 502"}
+        return ok(tool, FLIGHTS, "3 aircraft.")
+    monkeypatch.setattr(gods_eye, "_call_bridge", call)
+    return calls, state
+
+
+def test_aircraft_over_a_city_are_looked_for_around_it(bridge):
+    calls, _ = bridge
+    found = gods_eye.call_tool("aircraft_in_area", {"area": {"place": "Atlanta"}, "group_by": "airline"})
+    assert calls[1] == {"area": {"lat": 33.7545, "lon": -84.3898, "radius_km": 80}, "group_by": "airline"}
+    assert len(found["data"]["rows"]) == 3
+    assert found["summary"] == "Searched within 80 km (50 miles) of Atlanta. 3 aircraft."
+
+
+@pytest.mark.parametrize("tool, area, altitude", [
+    ("aircraft_in_area", {"place": "Taiwan"}, 700_000),        # already bigger than 80 km
+    ("get_earthquakes", {"place": "Atlanta"}, 38048),          # not traffic
+    ("aircraft_in_area", {"lat": 33.6, "lon": -84.4, "radius_km": 5}, 38048),   # the size was given
+])
+def test_other_searches_keep_their_area(bridge, tool, area, altitude):
+    calls, state = bridge
+    state["altitude_m"] = altitude
+    gods_eye.call_tool(tool, {"area": area})
+    assert calls == [{"area": area}]
+
+
+def test_first_answer_stands_when_the_wider_search_fails(bridge):
+    bridge[1]["wider_ok"] = False
+    found = gods_eye.call_tool("aircraft_in_area", {"area": {"place": "Atlanta"}})
+    assert found["ok"] and found["data"]["rows"] == []
+
+
+# ── the globe is a window, not an app ──────────────────────────────────────
+
+@pytest.mark.parametrize("target, action", [
+    ("God's Eye View", "open_globe"), ("God\u2019s Eye View globe", "open_globe"), ("Gods Eye View.app", "open_globe"),
+    ("Google Earth", "open_app")])
+def test_opening_the_globe_as_an_app_opens_its_window(monkeypatch, target, action):
+    monkeypatch.setattr(gods_eye, "health", lambda base=None: (True, "HTTP 200"))
+    script(monkeypatch, [("respond", {"reply": "Opening it.", "commands": [
+        {"action": "open_app", "args": {"target": target}}]})])
+    out = brain.respond_with_tools("get that planet thing up", LLM, {"enabled": False})
+    assert [c["action"] for c in out["commands"]] == [action]
 
 
 def test_offline_globe_keeps_the_results():

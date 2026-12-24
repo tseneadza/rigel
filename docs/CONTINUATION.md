@@ -19,8 +19,14 @@ Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floatin
 **Verified (cloud container)**
 - Whole flow through `/api/rigel/chat` against the real globe app and bridge, with a scripted model and three stubbed flights (OpenSky is blocked there): search, one flight dropped from the feed, "Can you show me those airlines on the God's Eye View globe?", then the same request with the globe unreachable.
 - The returned link moved the real globe page to Atlanta in headless Chromium. The cards were checked in Rigel's real UI in the browser.
-- Desktop vitest 138 passed; `vite build` passes. Sidecar: 182 passed, 62 failed. All 62 fail with `ModuleNotFoundError: toolbox_approvals` (it lives in the ToolBox repo), and they failed the same way before this work.
+- Desktop vitest 138 passed; `vite build` passes. Sidecar: 194 passed, 62 failed. All 62 fail with `ModuleNotFoundError: toolbox_approvals` (it lives in the ToolBox repo), and they failed the same way before this work.
 - Rust: `globe_link.rs` compiles and its tests pass in a cut-down crate without the voice code.
+
+**Fixed after the first run on the Mac (2026-12-24)**
+- "What's flying over Atlanta" returned 0 aircraft. The name was found correctly, but the globe searches inside a place's boundary, and Atlanta's city limits reach about 20 km and leave out its airport. `gods_eye.call_tool` now searches aircraft and ships within at least 80 km of a small place given by name, and the summary says so. Larger places, coordinates and boxes are unchanged.
+- "Show me those on the globe" with nothing to show now answers directly instead of going to the model. An empty search also replaces the result before it, so "those" can't mean older results.
+- A model that asks to open "God's Eye View" with `open_app` now opens the globe window, with no approval card.
+- Live check of the cause on the Mac's globe: "Atlanta" gave 1 aircraft at the same moment that 80 km around it gave 7. The fix itself is tested with stand-in data and still needs a rerun on the Mac.
 
 **Not verified: check on the Mac**
 1. `cargo check` on the full app (the `ort` binaries could not be downloaded in the container), and the 62 tests above.

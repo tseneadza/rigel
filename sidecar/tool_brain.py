@@ -61,6 +61,7 @@ GODS_EYE_SYSTEM = (
     "Run one with gods_eye_call; if you don't know a tool's arguments, get its schema from gods_eye_tools "
     "first. Call these directly, never through toolbox_need, toolbox_call or open_app. "
     "Check that the place in the result is the one the user meant; if not, call again with lat and lon. "
+    "Aircraft and ships near a small place are searched for up to 50 miles around it: say so. "
     "To put something on the globe, use show_in_gods_eye_view: it opens the globe window and can set the "
     "area or camera, data layers, style and map, or follow one aircraft or satellite. "
     "When the user refers back to earlier results (\"show those on the globe\"), use gods_eye_show_last. "
@@ -320,9 +321,8 @@ class _Runner:
 
     def _gods_eye_show_last(self, started: float) -> tuple[str, bool]:
         shown = gods_eye.show_last()
-        if shown is None:
-            return "There is no earlier result with places in it. Look it up first, then show it.", True
-        self.cards.append(shown["card"])
+        if shown["card"]:
+            self.cards.append(shown["card"])
         if shown["ok"]:
             self.open_globe, self.globe_url = True, shown["url"]
         self.steps.append(ToolStep(
