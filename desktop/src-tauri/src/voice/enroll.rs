@@ -165,9 +165,12 @@ pub fn trim_to_speech(samples: &[f32], sample_rate: u32, channels: u16) -> Optio
 
 /// Records `SAMPLES_NEEDED` utterances and builds+saves the wakeword
 /// reference. Emits `voice://enroll-progress` before each recording so the
-/// UI can prompt "say it now" with correct timing. Blocking — Tauri runs
-/// sync commands off the UI thread automatically.
+/// UI can prompt "say it now" with correct timing. Blocking for about 12 s,
+/// so its commands must be `command(async)`: a plain sync command runs on the
+/// main thread and freezes the window, prompts included.
 fn enroll(app: &AppHandle, phrase: &str, model_path: PathBuf) -> Result<PathBuf, String> {
+    // Saying "Rigel" to record it must not also wake Rigel.
+    let _wake_word_paused = super::pause_wake_word();
     let tmp_dir = rigel_dir()?.join("enroll_tmp");
     std::fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
 
@@ -264,7 +267,7 @@ fn enroll(app: &AppHandle, phrase: &str, model_path: PathBuf) -> Result<PathBuf,
     Ok(model_path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn voice_enroll_wakeword(app: AppHandle) -> Result<(), String> {
     let result = wakeword_model_path().and_then(|p| enroll(&app, "rigel", p));
     let _ = app.emit(
@@ -281,7 +284,7 @@ pub fn stopword_model_path() -> Result<PathBuf, String> {
 }
 
 /// Enrolls the stop word with the same three takes as the wake word.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn voice_enroll_stopword(app: AppHandle) -> Result<(), String> {
     let result = stopword_model_path().and_then(|p| enroll(&app, "stop", p));
     if result.is_ok() {

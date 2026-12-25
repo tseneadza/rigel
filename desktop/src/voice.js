@@ -39,6 +39,11 @@ export function looksLikeSpeech(text) {
   return /[\p{L}\p{N}]/u.test(stripped);
 }
 
+/** What went wrong, as text. Native commands reject with a plain string, not an Error. */
+export function errorText(err) {
+  return (typeof err === "string" ? err : err?.message) || "Something went wrong, and Rigel didn't say what.";
+}
+
 export async function speak(text, voice) {
   if (!isTauri() || !text?.trim()) return;
   const { invoke } = await import("@tauri-apps/api/core");

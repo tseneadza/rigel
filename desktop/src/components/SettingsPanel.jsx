@@ -19,6 +19,7 @@ import {
 import {
   listTtsVoices,
   speak,
+  errorText,
   enrollWakeword,
   getWakewordStatus,
   clearWakeword,
@@ -160,7 +161,7 @@ export default function SettingsPanel({ open, onClose, orbConfig, onOrbConfigCha
     try {
       await downloadSttModel();
     } catch (err) {
-      setModelDownload({ stage: "error", error: err.message });
+      setModelDownload({ stage: "error", error: errorText(err) });
     }
   }
 
@@ -174,7 +175,7 @@ export default function SettingsPanel({ open, onClose, orbConfig, onOrbConfigCha
       // config (and next launch) saying it's off.
       await saveVoiceConfig({ ...voiceConfig, enabled: checked });
     } catch (err) {
-      setVoiceEnableError(err.message);
+      setVoiceEnableError(errorText(err));
       updateVoiceConfig({ enabled: false });
     }
   }
@@ -200,7 +201,7 @@ export default function SettingsPanel({ open, onClose, orbConfig, onOrbConfigCha
       setEnrollState({ stage: "done" });
       setWakewordTrained(true);
     } catch (err) {
-      setEnrollState({ stage: "error", message: err.message });
+      setEnrollState({ stage: "error", message: errorText(err) });
     }
   }
 
@@ -222,7 +223,7 @@ export default function SettingsPanel({ open, onClose, orbConfig, onOrbConfigCha
       setStopEnrollState({ stage: "done" });
       setStopwordTrained(true);
     } catch (err) {
-      setStopEnrollState({ stage: "error", message: err.message });
+      setStopEnrollState({ stage: "error", message: errorText(err) });
     }
   }
 
