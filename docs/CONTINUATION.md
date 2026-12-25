@@ -10,6 +10,9 @@ Read this first at the start of every Rigel session. Newest entry on top.
 - VERIFIED (container): vitest `voiceRoutes.test.js` 16 pass; full desktop suite 156 pass; `vite build` passes.
 - NOT VERIFIED: stop cutting real speech on the Mac; the mid-sentence pause test (added to the checklist in `docs/features/voice-pipeline.md`).
 - NOT DONE: spoken stop. Rigel ignores the mic while it talks (speech gate in `voice/mod.rs`), so a spoken "stop" needs a design. Tony wants it.
+- DONE (Rust, NOT COMPILED): spoken stop word. `enroll.rs` enrolls a phrase generically (`voice_enroll_stopword`, `voice_stopword_status`, `voice_clear_stopword`; file `~/.rigel/stopword.rpw`). `listener.rs` loads an optional second rustpotter detector for "stop" and feeds it only while Rigel speaks (`tts_blocks_listening`). A hit calls `tts::cut_speech` and starts no recording. Without a trained stop word, the listener is unchanged.
+- VERIFIED (container): the rustpotter calls the listener uses (`Rustpotter::new`, `add_wakeword_from_file`, `process_samples`, `reset`, `get_samples_per_frame`) type-check in a scratch crate with the project's `half` pin. The full Tauri crate does NOT compile here (no webkit2gtk).
+- NOT DONE: the Settings row for the stop word (mockup `docs/mockups/voice/stop-word-enroll-v1.html`, waiting on Tony's OK); the front end's enroll wiring; the echo test on the Mac.
 - Build on `globe_intents.py` pattern for globe; this change does not touch it.
 
 ---

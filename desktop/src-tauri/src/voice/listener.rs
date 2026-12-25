@@ -179,6 +179,38 @@ fn run(app: AppHandle, wakeword_path: PathBuf, stop_flag: Arc<AtomicBool>) -> Re
     // whatever size the OS/driver chooses, essentially never a match, so we
     // re-chunk into a dedicated fixed-size frame buffer below.
     let samples_per_frame = rustpotter.get_samples_per_frame();
+
+    // Optional stop word, enrolled in Settings. It is fed only while Rigel
+    // is speaking (the gate below), so it never starts a request. With no
+    // stop word trained, this stays None and the listener is unchanged.
+    let mut stop_config = RustpotterConfig::default();
+    stop_config.fmt.sample_rate = sample_rate as usize;
+    stop_config.fmt.channels = channels;
+    stop_config.detector.vad_mode = Some(rustpotter::VADMode::Easy);
+    let mut stop_detector: Option<Rustpotter> = match enroll::stopword_model_path() {
+        Ok(path) if path.exists() => {
+            let built = Rustpotter::new(&stop_config)
+                .map_err(|e| format!("{e}"))
+                .and_then(|mut rp| {
+                    rp.add_wakeword_from_file("stop", &path.to_string_lossy())
+                        .map(|_| rp)
+                        .map_err(|e| format!("{e}"))
+                });
+            match built {
+                Ok(rp) => {
+                    log::info!("voice listener: stop word loaded (listened for while speaking)");
+                    Some(rp)
+                }
+                Err(e) => {
+                    log::warn!("voice listener: stop word unavailable: {e}");
+                    None
+                }
+            }
+        }
+        _ => None,
+    };
+    let stop_samples_per_frame = stop_detector.as_ref().map(|d| d.get_samples_per_frame()).unwrap_or(0);
+    let mut stop_frame_buffer: Vec<f32> = Vec::new();
     log::info!(
         "voice listener: mic {}Hz/{}ch, wake-word frame = {} samples, detector threshold={:.2} avg_threshold={:.2} min_scores={} eager={} vad={} gain_norm={} band_pass={}",
         sample_rate,
@@ -239,11 +271,34 @@ fn run(app: AppHandle, wakeword_path: PathBuf, stop_flag: Arc<AtomicBool>) -> Re
                         gated_last_chunk = true;
                     }
                     frame_buffer.clear();
+                    // Stop word: the one thing listened for while Rigel talks.
+                    // A hit cuts the reply and starts no recording.
+                    if let Some(sd) = stop_detector.as_mut() {
+                        stop_frame_buffer.extend_from_slice(&chunk);
+                        let mut heard: Option<RustpotterDetection> = None;
+                        while stop_samples_per_frame > 0 && stop_frame_buffer.len() >= stop_samples_per_frame {
+                            let frame: Vec<f32> = stop_frame_buffer.drain(0..stop_samples_per_frame).collect();
+                            if let Some(d) = sd.process_samples(frame) {
+                                heard = Some(d);
+                                break;
+                            }
+                        }
+                        if let Some(d) = heard {
+                            log::info!("voice listener: stop word heard while speaking — {}", describe_detection(&d));
+                            sd.reset();
+                            stop_frame_buffer.clear();
+                            super::tts::cut_speech(&app);
+                        }
+                    }
                     continue;
                 }
                 if gated_last_chunk {
                     gated_last_chunk = false;
                     rustpotter.reset();
+                    if let Some(sd) = stop_detector.as_mut() {
+                        sd.reset();
+                    }
+                    stop_frame_buffer.clear();
                     frame_buffer.clear();
                     log::info!("voice listener: unmuted, detector reset");
                     continue;
