@@ -105,8 +105,26 @@ pub fn take_cancel_listen_once() -> bool {
 /// UI sets it, and syncs it from the sidecar setting on launch.
 static WAKE_WORD_MUTED: AtomicBool = AtomicBool::new(false);
 
+/// Set while a phrase is being recorded in Settings; kept apart from the
+/// user's own mute so that finishing never unmutes on their behalf.
+static WAKE_WORD_PAUSED: AtomicBool = AtomicBool::new(false);
+
+pub struct WakeWordPause;
+
+/// The listener ignores the wake word until the returned guard is dropped.
+pub fn pause_wake_word() -> WakeWordPause {
+    WAKE_WORD_PAUSED.store(true, Ordering::SeqCst);
+    WakeWordPause
+}
+
+impl Drop for WakeWordPause {
+    fn drop(&mut self) {
+        WAKE_WORD_PAUSED.store(false, Ordering::SeqCst);
+    }
+}
+
 pub fn wake_word_muted() -> bool {
-    WAKE_WORD_MUTED.load(Ordering::SeqCst)
+    WAKE_WORD_MUTED.load(Ordering::SeqCst) || WAKE_WORD_PAUSED.load(Ordering::SeqCst)
 }
 
 #[tauri::command]
@@ -154,6 +172,15 @@ mod wake_mute_tests {
     #[test]
     fn wake_word_mute_flag_round_trips() {
         voice_set_wake_word_muted(true);
+        assert!(wake_word_muted());
+        voice_set_wake_word_muted(false);
+        assert!(!wake_word_muted());
+        // Same test, because tests share the flags: recording a phrase pauses
+        // the wake word, and ends without lifting the user's own mute.
+        let pause = pause_wake_word();
+        assert!(wake_word_muted());
+        voice_set_wake_word_muted(true);
+        drop(pause);
         assert!(wake_word_muted());
         voice_set_wake_word_muted(false);
         assert!(!wake_word_muted());

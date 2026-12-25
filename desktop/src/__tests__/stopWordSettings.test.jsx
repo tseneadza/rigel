@@ -40,6 +40,14 @@ describe("stop word row", () => {
     expect(screen.getByRole("button", { name: "Re-record stop word" })).toBeEnabled();
   });
 
+  it("shows why a recording failed", async () => {
+    await openVoiceTab();
+    fireEvent.click(screen.getByRole("button", { name: "Record stop word" }));
+    // Native commands reject with a plain string (live bug, 2026-12-25: a bare "⚠").
+    await act(async () => voice.finish.reject("Didn't hear anything on recording 2 of 3."));
+    expect(screen.getByText(/Didn't hear anything on recording 2 of 3/)).toBeInTheDocument();
+  });
+
   it("clears a trained stop word", async () => {
     voice.trained = true;
     await openVoiceTab();

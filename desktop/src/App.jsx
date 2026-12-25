@@ -41,6 +41,7 @@ import {
   onVoiceError,
   subscribeInEffect,
   looksLikeSpeech,
+  errorText,
   listenOnce,
   cancelListenOnce,
   stopSpeaking,
@@ -190,7 +191,7 @@ export default function App() {
         voiceConfigRef.current = config;
         if (config.enabled) {
           setVoiceEnabled(true).catch((err) => {
-            console.error("Voice not started (set it up in Settings → Voice):", err.message);
+            console.error("Voice not started (set it up in Settings → Voice):", errorText(err));
           });
         }
       })
