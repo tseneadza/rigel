@@ -165,9 +165,12 @@ pub fn trim_to_speech(samples: &[f32], sample_rate: u32, channels: u16) -> Optio
 
 /// Records `SAMPLES_NEEDED` utterances and builds+saves the wakeword
 /// reference. Emits `voice://enroll-progress` before each recording so the
-/// UI can prompt "say it now" with correct timing. Blocking — Tauri runs
-/// sync commands off the UI thread automatically.
-fn enroll(app: &AppHandle) -> Result<PathBuf, String> {
+/// UI can prompt "say it now" with correct timing. Blocking for about 12 s,
+/// so its commands must be `command(async)`: a plain sync command runs on the
+/// main thread and freezes the window, prompts included.
+fn enroll(app: &AppHandle, phrase: &str, model_path: PathBuf) -> Result<PathBuf, String> {
+    // Saying "Rigel" to record it must not also wake Rigel.
+    let _wake_word_paused = super::pause_wake_word();
     let tmp_dir = rigel_dir()?.join("enroll_tmp");
     std::fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
 
@@ -175,16 +178,19 @@ fn enroll(app: &AppHandle) -> Result<PathBuf, String> {
         let _ = std::fs::remove_dir_all(tmp_dir);
     };
 
+    // Keeps the stop word's debug copies from overwriting the wake word's.
+    let debug_tag = if phrase == "rigel" { String::new() } else { format!("{phrase}_") };
+
     let mut sample_paths = Vec::with_capacity(SAMPLES_NEEDED);
     for i in 0..SAMPLES_NEEDED {
         let _ = app.emit(
             "voice://enroll-progress",
-            serde_json::json!({ "stage": "ready", "index": i, "total": SAMPLES_NEEDED }),
+            serde_json::json!({ "phrase": phrase, "stage": "ready", "index": i, "total": SAMPLES_NEEDED }),
         );
         std::thread::sleep(PRE_ROLL);
         let _ = app.emit(
             "voice://enroll-progress",
-            serde_json::json!({ "stage": "recording", "index": i, "total": SAMPLES_NEEDED }),
+            serde_json::json!({ "phrase": phrase, "stage": "recording", "index": i, "total": SAMPLES_NEEDED }),
         );
 
         let audio = match capture::record_seconds(SAMPLE_SECONDS) {
@@ -229,13 +235,13 @@ fn enroll(app: &AppHandle) -> Result<PathBuf, String> {
         if let Ok(debug_dir) = rigel_dir().map(|d| d.join("debug")) {
             if std::fs::create_dir_all(&debug_dir).is_ok() {
                 let _ = write_wav(
-                    &debug_dir.join(format!("enroll_{i}_raw.wav")),
+                    &debug_dir.join(format!("enroll_{debug_tag}{i}_raw.wav")),
                     &audio.samples,
                     audio.sample_rate,
                     audio.channels,
                 );
                 let _ = write_wav(
-                    &debug_dir.join(format!("enroll_{i}_trimmed.wav")),
+                    &debug_dir.join(format!("enroll_{debug_tag}{i}_trimmed.wav")),
                     &trimmed.samples,
                     audio.sample_rate,
                     audio.channels,
@@ -246,7 +252,7 @@ fn enroll(app: &AppHandle) -> Result<PathBuf, String> {
     }
 
     let wakeword = WakewordRef::new_from_sample_files(
-        "rigel".to_string(),
+        phrase.to_string(),
         None,
         None,
         sample_paths,
@@ -255,21 +261,55 @@ fn enroll(app: &AppHandle) -> Result<PathBuf, String> {
     cleanup(&tmp_dir);
     let wakeword = wakeword?;
 
-    let model_path = wakeword_model_path()?;
     wakeword
         .save_to_file(&model_path.to_string_lossy())
         .map_err(|e| e.to_string())?;
     Ok(model_path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn voice_enroll_wakeword(app: AppHandle) -> Result<(), String> {
-    let result = enroll(&app);
+    let result = wakeword_model_path().and_then(|p| enroll(&app, "rigel", p));
     let _ = app.emit(
         "voice://enroll-done",
-        serde_json::json!({ "ok": result.is_ok(), "error": result.as_ref().err() }),
+        serde_json::json!({ "phrase": "rigel", "ok": result.is_ok(), "error": result.as_ref().err() }),
     );
     result.map(|_| ())
+}
+
+/// Path of the stop word reference, next to the wake word. Stop is only
+/// listened for while Rigel is speaking (see listener.rs).
+pub fn stopword_model_path() -> Result<PathBuf, String> {
+    Ok(rigel_dir()?.join("stopword.rpw"))
+}
+
+/// Enrolls the stop word with the same three takes as the wake word.
+#[tauri::command(async)]
+pub fn voice_enroll_stopword(app: AppHandle) -> Result<(), String> {
+    let result = stopword_model_path().and_then(|p| enroll(&app, "stop", p));
+    if result.is_ok() {
+        super::stop_word_changed();
+    }
+    let _ = app.emit(
+        "voice://enroll-done",
+        serde_json::json!({ "phrase": "stop", "ok": result.is_ok(), "error": result.as_ref().err() }),
+    );
+    result.map(|_| ())
+}
+
+#[tauri::command]
+pub fn voice_stopword_status() -> Result<bool, String> {
+    Ok(stopword_model_path()?.exists())
+}
+
+#[tauri::command]
+pub fn voice_clear_stopword() -> Result<(), String> {
+    let path = stopword_model_path()?;
+    if path.exists() {
+        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+    }
+    super::stop_word_changed();
+    Ok(())
 }
 
 #[tauri::command]

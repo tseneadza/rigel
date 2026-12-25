@@ -39,6 +39,11 @@ export function looksLikeSpeech(text) {
   return /[\p{L}\p{N}]/u.test(stripped);
 }
 
+/** What went wrong, as text. Native commands reject with a plain string, not an Error. */
+export function errorText(err) {
+  return (typeof err === "string" ? err : err?.message) || "Something went wrong, and Rigel didn't say what.";
+}
+
 export async function speak(text, voice) {
   if (!isTauri() || !text?.trim()) return;
   const { invoke } = await import("@tauri-apps/api/core");
@@ -83,6 +88,27 @@ export async function clearWakeword() {
   if (!isTauri()) return;
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("voice_clear_wakeword");
+}
+
+/** Records the stop word (three takes, like the wake phrase). Emits enroll-progress with phrase "stop". */
+export async function enrollStopword() {
+  if (!isTauri()) {
+    throw new Error("Voice features require the packaged desktop app.");
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke("voice_enroll_stopword");
+}
+
+export async function getStopwordStatus() {
+  if (!isTauri()) return false;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke("voice_stopword_status");
+}
+
+export async function clearStopword() {
+  if (!isTauri()) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("voice_clear_stopword");
 }
 
 /** Subscribes to voice://enroll-progress events ({stage, index, total}). Returns an unlisten fn. */

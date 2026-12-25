@@ -6,7 +6,7 @@ use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// The currently-speaking child process, if any. A new `voice_speak` call
 /// kills whatever's in here before starting the next utterance, so replies
@@ -99,6 +99,15 @@ pub fn voice_stop_speaking(app: AppHandle, state: State<TtsState>) -> Result<(),
     stop_current(&state);
     let _ = app.emit("voice://state", serde_json::json!({ "state": "idle" }));
     Ok(())
+}
+
+/// Cuts the current reply from native code (the listener uses this when the
+/// stop word is heard). Same effect as `voice_stop_speaking`.
+pub fn cut_speech(app: &AppHandle) {
+    if let Some(state) = app.try_state::<TtsState>() {
+        stop_current(&state);
+        let _ = app.emit("voice://state", serde_json::json!({ "state": "idle" }));
+    }
 }
 
 /// Speaking rate (words per minute) for Rigel's voice: a touch quicker than
