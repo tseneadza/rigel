@@ -201,12 +201,25 @@ TOOLBOX_OFFLINE_NOTE = (
 )
 
 
+# What Tony calls the globe, and what speech-to-text makes of it. "GEV" went to
+# the local model and never opened (Tony, 2026-12-25).
+_GLOBE_SAID = re.compile(
+    r"\bg\.?[\s-]?e\.?[\s-]?v\b\.?|"
+    r"\b(?:god|guy|got|guard)(?:['\u2019]?s)?(?:\s+his)?[\s-]+(?:eyes?|i)[\s-]+view\b|\bgod\s+side\s+view\b|"
+    r"\bgod(?:['\u2019]?s)?[\s-]+eyes?\b(?:[\s-]+view\b)?", re.I)
+
+
+def _name_globe(text: str) -> str:
+    return _GLOBE_SAID.sub("God's Eye View", text)
+
+
 # Anchored, so "don't open the globe" and "open globe.txt" don't match. Voice
 # and macOS smart quotes send a curly apostrophe.
 _GODS_EYE_OPEN = re.compile(
-    r"^(?:(?:hey|ok|okay)\s+)?(?:rigel[,\s]+)?(?:(?:please|can you|could you|would you)\s+)*"
-    r"(?:open|show|launch|bring up|pull up)\s+(?:up\s+|me\s+|the\s+)*"
-    r"(?:god['\u2019]?s eye(?: view)?|globe)(?:\s+(?:window|app|please|now|for me))*\s*[.!?]*$", re.I)
+    r"^(?:(?:hey|ok|okay)[,\s]+)?(?:(?:rigel|regal|rigal)[,\s]+)?"
+    r"(?:(?:please|now|just|can you|could you|would you|will you|let['\u2019]?s|i want you to|i want to|i['\u2019]d like (?:you )?to|go ahead and)\s+)*"
+    r"(?:open|show|see|launch|start|bring up|pull up)\s+(?:up\s+|me\s+|the\s+)*"
+    r"(?:god['\u2019]?s eye(?: view)?(?:\s+globe)?|globe)(?:\s+(?:window|app|please|now|for me))*\s*[.!?]*$", re.I)
 
 
 # "Can you show me those airlines on the God's Eye View globe?" At most one
@@ -226,7 +239,7 @@ _NEEDS_TOOLBOX = re.compile(
 
 def _only_about_globe(text: str) -> bool:
     """Names the globe, and nothing ToolBox might be needed for as well."""
-    return bool(_NAMES_GLOBE.search(text)) and not _NEEDS_TOOLBOX.search(text)
+    return bool(_NAMES_GLOBE.search(_name_globe(text))) and not _NEEDS_TOOLBOX.search(text)
 
 
 def _gods_eye_answer(text: str) -> dict | None:
@@ -239,6 +252,7 @@ def _gods_eye_answer(text: str) -> dict | None:
     """
     from sidecar import globe_intents, gods_eye
 
+    text = _name_globe(text)
     if _GODS_EYE_OPEN.search(text):
         return {"reply": "Opening God's Eye View.",
                 "commands": [{"action": "open_globe", "args": {}}]}

@@ -1,13 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ open: null, created: [], invoke: vi.fn(async () => {}) }));
+const h = vi.hoisted(() => ({ open: null, created: [], error: null, invoke: vi.fn(async () => {}) }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: h.invoke }));
 vi.mock("@tauri-apps/api/webviewWindow", () => ({
   WebviewWindow: class {
     constructor(label, options) {
       h.created.push({ label, options });
     }
-    once() {}
+    once(name, fn) {
+      if (name === (h.error ? "tauri://error" : "tauri://created")) fn({ payload: h.error });
+    }
+    innerSize = async () => ({});
+    onMoved = async () => {};
+    onResized = async () => {};
     static getByLabel = async () => h.open;
   },
 }));
@@ -30,6 +35,7 @@ const SCREEN = { x: 0, y: 0, width: 1440, height: 900 };
 describe("openGlobeWindow", () => {
   beforeEach(() => {
     h.open = null;
+    h.error = null;
     h.created.length = 0;
     h.invoke.mockClear();
     localStorage.clear();
@@ -46,6 +52,11 @@ describe("openGlobeWindow", () => {
   it("opens on the view it was given, beside Rigel", async () => {
     await openGlobeWindow(VIEW);
     expect(h.created[0].options).toMatchObject({ url: BARE, x: 612, y: 50 });
+  });
+
+  it("says why when the window can't be made", async () => {
+    h.error = "not allowed";
+    await expect(openGlobeWindow(VIEW)).rejects.toThrow("not allowed");
   });
 
   it("opens where it was last left, unless that screen is gone", async () => {

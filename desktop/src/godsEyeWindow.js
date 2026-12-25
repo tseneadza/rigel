@@ -96,7 +96,8 @@ export function bareGlobe(url) {
 
 /**
  * Opens the globe, on `url` when given (a view one of its tools made). An open
- * window is brought forward and moved to that view. Returns false outside Tauri.
+ * window is brought forward and moved to that view. Returns false outside Tauri,
+ * and throws when the window can't be made.
  */
 export async function openGlobeWindow(url) {
   if (!isTauri()) return false;
@@ -118,6 +119,10 @@ export async function openGlobeWindow(url) {
     resizable: true,
     alwaysOnTop: true,
   });
-  win.once("tauri://created", () => rememberBounds(win).catch(() => {}));
+  await new Promise((resolve, reject) => {
+    win.once("tauri://created", resolve);
+    win.once("tauri://error", (event) => reject(new Error(String(event.payload))));
+  });
+  rememberBounds(win).catch(() => {});
   return true;
 }

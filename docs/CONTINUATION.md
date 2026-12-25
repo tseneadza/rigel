@@ -19,7 +19,7 @@ Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floatin
 **Verified (cloud container)**
 - Whole flow through `/api/rigel/chat` against the real globe app and bridge, with a scripted model and three stubbed flights (OpenSky is blocked there): search, one flight dropped from the feed, "Can you show me those airlines on the God's Eye View globe?", then the same request with the globe unreachable.
 - The returned link moved the real globe page to Atlanta in headless Chromium. The cards were checked in Rigel's real UI in the browser.
-- Desktop vitest 138 passed; `vite build` passes. Sidecar: 62 failed, 369 passed. All 62 fail with `ModuleNotFoundError: toolbox_approvals` (it lives in the ToolBox repo), and they failed the same way before this work.
+- Desktop vitest 138 passed; `vite build` passes. Sidecar: 62 failed, 388 passed. All 62 fail with `ModuleNotFoundError: toolbox_approvals` (it lives in the ToolBox repo), and they failed the same way before this work.
 - Rust: `globe_link.rs` compiles and its tests pass in a cut-down crate without the voice code.
 
 **Fixed after the first run on the Mac (2026-12-24)**
@@ -34,6 +34,11 @@ Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floatin
 - Checked: nine requests in a row through `/api/rigel/chat` and the real bridge with the model blocked, 0.2 to 1 s each (stand-in flights and place lookup). Every call matches the globe's own input schemas.
 - On the Mac's globe, ships and traffic fail and active fires and air quality ask for a key.
 - Second Mac test: these worked through chat in about 0.4 to 2.5 s. Fixed after it: "track CAL5345" (any listed callsign now works). The ISS time was right: the globe gave 13:30:16 UTC, which is 8:30 AM Eastern.
+
+**Fifth fix (2026-12-25): "Through voice command it is not opening GEV"**
+- Found in the code: "Open GEV", "God's I view" and "open the God's Eye View globe" matched nothing and went to the local model. Those names and likely mishearings now open it (`brain._GLOBE_SAID`).
+- A globe window that fails to open now says so in the chat; before, the error only reached the hidden console.
+- **Cause not confirmed.** What Rigel actually heard, and whether the window opens on this commit, still have to be checked on the Mac.
 
 **Fourth fix (2026-12-25): what Tony found on the first real try**
 - **Two voices.** Rigel's window now opens the globe's own bare view (`?embed=1`, set in `godsEyeWindow.js`), which hides the globe's voice button, panels and HUD. God's Eye View itself is unchanged. What spoke during Tony's test isn't proven: the globe's log had nothing for that day. If a second voice is still heard, look outside this window.

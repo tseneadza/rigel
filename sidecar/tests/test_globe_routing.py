@@ -79,6 +79,24 @@ def test_no_place_asks_for_one(globe, model):
     assert model == [] and globe == []
 
 
+@pytest.mark.parametrize("text", [
+    "Open GEV.", "open G E V", "Open G.E.V.", "Can you open GEV?", "Open God's I view.", "Open guys eye view",
+    "Open God side view", "Open gods-eye-view.", "Open God eye view", "Regal, open God\u2019s Eye View.",
+    "Can you open up the God's Eye View globe?", "I want you to open God's eye view", "Let's open GEV", "Start God's Eye View",
+])
+def test_opens_by_the_names_tony_and_speech_to_text_use(globe, model, text):
+    assert ask(text)["commands"] == [{"action": "open_globe", "args": {}}] and model == []
+
+
+@pytest.mark.parametrize("text", ["Open a bird's eye view", "open gevent docs", "don't open GEV", "open the view menu"])
+def test_other_names_do_not_open_it(globe, model, text):
+    assert ask(text)["commands"] == [] and len(model) == 1
+
+
+def test_gev_works_inside_other_requests(globe, model):
+    assert ask("show me flights over Atlanta on GEV")["commands"][0]["args"] == {"url": URL} and model == []
+
+
 @pytest.mark.parametrize("text, toolbox", [
     ("You should have a direct connection to God's Eye View.", False),
     ("point the globe somewhere interesting", False),
