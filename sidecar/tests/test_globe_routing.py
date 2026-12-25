@@ -120,7 +120,7 @@ def test_gev_works_inside_other_requests(globe, model):
     ("You should have a direct connection to God's Eye View.", False),
     ("point the globe somewhere interesting", False),
     ("email me the flights on the globe", True),
-    ("what's the weather tomorrow", True),
+    ("what's the latest news", True),
 ])
 def test_globe_only_requests_get_no_toolbox(globe, model, text, toolbox):
     ask(text)

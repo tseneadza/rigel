@@ -62,7 +62,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from sidecar import approval_channel, approvals, brain, db, executor, gods_eye, llm_providers, toolbox_client
+from sidecar import approval_channel, approvals, brain, db, executor, gods_eye, llm_providers, toolbox_client, weather
 from sidecar.handlers import menu_actions, registry
 
 RIGEL_PORT = int(os.getenv("RIGEL_PORT", "5140"))
@@ -513,6 +513,7 @@ def list_conversations() -> dict:
 def new_conversation() -> dict:
     """New Chat (FR-15/FR-17). Older transcripts stay in history; nothing is deleted."""
     gods_eye.forget()
+    weather.forget()
     return {"ok": True, "id": db.start_new_conversation()}
 
 

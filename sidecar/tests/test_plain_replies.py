@@ -70,4 +70,4 @@ def test_no_tool_name_or_error_text_in_the_fallback():
 def test_plain_brain_reply_is_cleaned_too(monkeypatch):
     monkeypatch.setattr(llm_providers, "_ollama_request", lambda *a, **k: {
         "message": {"content": json.dumps({"reply": '{"map": "Rain"}', "commands": []})}})
-    assert brain.respond_with_tools("weather in Paris", LLM, {"enabled": False})["reply"] == brain.NO_ANSWER
+    assert brain.respond_with_tools("Where is Paris", LLM, {"enabled": False})["reply"] == brain.NO_ANSWER

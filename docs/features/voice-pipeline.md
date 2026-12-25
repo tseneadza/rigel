@@ -182,7 +182,8 @@ Settings > Voice has a play button for each of the three takes behind the wake w
 ## Keeping a Conversation Moving
 Measured from Tony's Mac log, 2026-12-25 (52 spoken replies): speech-to-text took about 1 s; the reply took a median of 5 s and over a minute for the slowest tenth.
 
-- **Small talk skips the tools** (`sidecar/small_talk.py`). Greetings, thanks and "how are you" go to the plain brain, without the tool instructions. Every sentence has to be small talk; anything else takes the usual path.
+- **Small talk is answered in code** (`sidecar/small_talk.py`). Greetings, thanks and "how are you" get one of a few written replies, never the same one twice running. Every sentence has to be small talk; anything else takes the usual path. Jokes go to the plain brain, without the tool instructions.
+- **Weather is answered in code** (`sidecar/weather.py`). The question picks the ToolBox tool (`weatherapi.get_current_weather` or `get_forecast`), and every figure in the reply comes from its result. A failed lookup says so. With no place named, Rigel asks "Which city?". "What about London?" and "and tomorrow?" work for three minutes. Fahrenheit unless Celsius is asked for. Questions it can't read clearly still go to the model.
 - **The local model stays loaded** for 30 minutes after each request (`DEFAULT_KEEP_ALIVE`; `OLLAMA_KEEP_ALIVE` overrides it). Ollama's own default is 5 minutes.
 - **No raw tool text** (`without_plumbing` in `sidecar/tool_brain.py`). JSON and talk about tool calls are removed from replies, unless the user asked about JSON or code. If every tool call failed and the reply claims a result anyway, Rigel says it didn't work.
 - **"One moment."** is spoken once if a spoken request has had no answer after 3.5 s, unless an approval question is waiting.

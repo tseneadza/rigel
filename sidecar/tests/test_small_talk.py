@@ -1,6 +1,6 @@
 import pytest
 
-from sidecar import brain, llm_providers, tool_brain
+from sidecar import brain, llm_providers, small_talk, tool_brain
 from sidecar.small_talk import is_small_talk
 
 OLLAMA = {"provider": "ollama", "ollama_model": "llama3.1:8b", "ollama_host": "http://localhost:1"}
@@ -23,18 +23,37 @@ def test_requests_are_not_small_talk(text):
     assert not is_small_talk(text)
 
 
-def test_small_talk_skips_the_tools(monkeypatch):
+def test_small_talk_is_answered_without_the_model(monkeypatch):
+    monkeypatch.setattr(llm_providers, "_ollama_request", lambda *a, **k: pytest.fail("asked the model"))
+    said = [brain.respond_with_tools("Hello Rigel, how are you today?", OLLAMA, {"enabled": True})["reply"] for _ in range(20)]
+    assert len(set(said)) > 1
+    assert all(a != b for a, b in zip(said, said[1:]))      # never the same one twice running
+
+
+@pytest.mark.parametrize("text, kind", [
+    ("Hello. How are you?", "how"), ("Good night, Rigel.", "night"), ("Thanks! Bye.", "thanks"),
+    ("Hi Rigel.", "hello"), ("I'm good, thanks.", "well"), ("Who are you?", "who"),
+])
+def test_the_reply_fits(text, kind):
+    assert small_talk.reply(text) in small_talk._REPLIES[kind]
+
+
+def test_no_written_reply_asks_a_question():
+    assert not [r for replies in small_talk._REPLIES.values() for r in replies if "?" in r]
+
+
+def test_a_joke_goes_to_the_model_without_the_tools(monkeypatch):
     sent = []
 
     def fake(host, path, body, timeout):
         sent.append((path, body))
-        return {"message": {"content": '{"reply": "Doing well, Tony.", "commands": '
+        return {"message": {"content": '{"reply": "Why did the orb...", "commands": '
                                        '[{"action": "open_app", "args_json": "{\\"target\\": \\"Safari\\"}"}]}'}}
 
     monkeypatch.setattr(llm_providers, "_ollama_request", fake)
     monkeypatch.setattr(tool_brain, "respond", lambda *a, **k: pytest.fail("used the tool brain"))
-    out = brain.respond_with_tools("How are you doing today?", OLLAMA, {"enabled": True})
-    assert out["reply"] == "Doing well, Tony."
+    out = brain.respond_with_tools("Tell me a joke.", OLLAMA, {"enabled": True})
+    assert out["reply"] == "Why did the orb..."
     assert out["commands"] == []          # a command the model made up is not run
     assert [path for path, _ in sent] == ["/api/chat"]
     assert "tools" not in sent[0][1]

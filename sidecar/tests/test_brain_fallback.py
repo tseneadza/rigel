@@ -57,7 +57,7 @@ def test_unstructured_claude_error_is_not_double_labelled(monkeypatch):
     def unreachable():
         raise anthropic.APIConnectionError(request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
     monkeypatch.setattr(llm_providers, "anthropic_client", unreachable)
-    reply, _ = brain.respond("hello", LLM)
+    reply, _ = brain.respond("what is a monad", LLM)
     assert reply.startswith("My Claude brain is offline: Connection error.")
     assert "Claude connection error" not in reply
 
@@ -67,7 +67,7 @@ def test_ollama_down_reply_has_no_url(monkeypatch):
         raise urllib.error.URLError("[Errno 61] Connection refused")
     monkeypatch.setattr(llm_providers, "_ollama_request", refused)
     llm = {"provider": "ollama", "ollama_model": "llama3.2:3b", "ollama_host": "http://localhost:11434"}
-    out = brain.respond_with_tools("hello", llm, {"enabled": False})
+    out = brain.respond_with_tools("what is a monad", llm, {"enabled": False})
     assert out["reply"].startswith("My Ollama brain isn't responding")
     assert "http" not in out["reply"]
 
@@ -89,7 +89,7 @@ class _NoCredentialsClient:
 def test_missing_credentials_fall_back_instead_of_raising(monkeypatch):
     monkeypatch.setattr(llm_providers, "anthropic_client", lambda: _NoCredentialsClient())
     monkeypatch.setattr(toolbox_client, "client", lambda: _UpToolBox())
-    out = brain.respond_with_tools("hello", LLM, {"enabled": True})
+    out = brain.respond_with_tools("what is a monad", LLM, {"enabled": True})
     assert out["reply"].startswith("My Claude brain is offline:")
     assert "refresh_token" in out["reply"]
 
