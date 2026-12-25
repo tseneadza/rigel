@@ -421,6 +421,15 @@ def last() -> dict[str, Any] | None:
     return _LAST if _LAST and _LAST["rows"] else None
 
 
+def last_is_empty() -> bool:
+    """Whether the last search found nothing."""
+    return _LAST is not None and not _LAST["rows"]
+
+
+def has_position(row: dict[str, Any]) -> bool:
+    return _point(row) is not None
+
+
 def last_request() -> tuple[str, str, bool] | None:
     """The last request that named a place, for "try again, <another place>"."""
     return _REQUEST

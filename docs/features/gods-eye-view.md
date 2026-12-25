@@ -60,6 +60,13 @@ Right after a globe request, "show me their positions", "where are they" or "put
 A request Rigel misses doesn't end the subject; one that uses another tool does. After another subject, name the globe: "show me those on the globe". Requests that are only about the globe never use ToolBox,
 and never fall back to clicking a menu item in another app.
 
+## Short follow-ups
+
+- "What about Paris?" repeats the last request that named a place, there.
+- "Show me that one" or "follow it" means the only result, or Rigel asks which. Answer with a name or "the first one".
+- "Show me those" still means all of them.
+- "Yes" only answers something Rigel has just asked.
+
 ## Misheard requests
 
 - "Try again" repeats the last request that named a place. "Try again, Accra" repeats it for another place.

@@ -313,6 +313,12 @@ _POINTS_BACK = re.compile(
     rf"(?:\s+of\s+{_THEM}(?:\s+{_FOUND})?)?)|(?:show\s+me\s+)?where\s+{_THEM}(?:\s+{_FOUND})?\s+(?:are|is)|"
     rf"where\s+(?:are|is)\s+{_THEM}(?:\s+{_FOUND})?|what\s+(?:are|is)\s+(?:their|its)\s+{_WHERE})"
     r"(?:\s+(?:up\s+)?on\s+(?:the|a)\s+map)?$", re.I)
+# One of the last results: "show me that one", "follow it", "the second flight".
+_ONE_THING = r"(?:one|flight|plane|airplane|aircraft|jet|ship|boat|vessel|satellite|quake|earthquake|fire|storm)"
+_WHICH_ONE = {"first": 0, "nearest": 0, "closest": 0, "second": 1, "third": 2}
+_SHOW_ONE = re.compile(
+    rf"^(?:(?P<verb>{_SHOW_VERB}(?:\s+me)?|track|follow|find|(?:take\s+me|go|fly|zoom(?:\s+in)?)\s+to|where(?:'s|\s+is))\s+)?"
+    rf"(?:(?:that|this|the)\s+(?:same\s+)?(?P<thing>{_ONE_THING})|(?:that|this|the)\s+(?P<which>{'|'.join(_WHICH_ONE)})(?:\s+{_ONE_THING})?|(?P<it>it|that|this))$", re.I)
 _SHOW_ME = re.compile(r"^show(?:\s+me)*$", re.I)   # "show me on the globe"; _clean adds a second "me"
 _NO_PLACE = re.compile(rf"^(?:(?:tell|show)\s+me\s+)?(?:what|which|how\s+many)\s+(?:{_PLANES})\s+(?:are|is)\s+"
                        r"(?:currently\s+|now\s+)?(?:flying|up|in\s+(?:the\s+)?(?:air|sky))$", re.I)
@@ -665,6 +671,54 @@ def _callsign(text: str) -> tuple[str, str] | None:
     return m.group("verb").lower(), f"{code}{m.group('number').upper()}"
 
 
+def points_at_one(text: str) -> bool:
+    """Whether this asks for one of the last results, not all of them."""
+    m = _SHOW_ONE.match(_clean(text)[0])
+    return bool(m and not m.group("it") and (m.group("thing") or "").lower() != "aircraft")
+
+
+def _one_of_them(text: str) -> dict[str, Any] | None:
+    """"Show me that one": the one result there is, or the one named by its
+    place in the list. Otherwise Rigel asks. None when it isn't about one."""
+    m = _SHOW_ONE.match(text)
+    if not m or not (m.group("verb") or _ASKED_WHICH):
+        return None
+    following = (m.group("verb") or "track").lower() in ("track", "follow")
+    if m.group("it") and not following:
+        return None   # "show me that" can mean all of them
+    result = gods_eye.last()
+    if result is None:
+        return _say(gods_eye.show_last()["text"]) if gods_eye.last_is_empty() else None
+    rows = result["rows"]
+    if len(rows) > 1 and (m.group("thing") or "").lower() == "aircraft" and not following:
+        return None   # "that aircraft" can be many
+    at = _WHICH_ONE[m.group("which").lower()] if m.group("which") else 0 if len(rows) == 1 else len(rows)
+    if at >= len(rows):
+        return {**_say(f"Which one? The first ones are {_names(rows)}. Say a name, or \"the first one\"."), "asked_which": True}
+    row = rows[at]
+    name = str(row.get("callsign") or "").strip().upper()
+    if name and not row.get("mmsi"):
+        return _one_flight("follow", name, True)
+    if len(rows) == 1:
+        shown = gods_eye.show_last()
+        return _say(shown["text"], [shown["card"]] if shown["card"] else [], shown["url"], opened=shown["ok"])
+    if not gods_eye.has_position(row):
+        return _say(f"I don't have a position for {gods_eye.row_label(row)}, so I can't show it on its own.")
+    layers = (result["view"] or {}).get("layers") or []
+    return _show({**gods_eye.view_for({"rows": [row], "view": None}), "layers": layers},
+                 f"The globe is on {gods_eye.row_label(row)}.")
+
+
+def _flight_picked(text: str) -> tuple[str, str] | None:
+    """A bare "DAL60" or "Delta 60" in reply to "Which one?"."""
+    if not _ASKED_WHICH:
+        return None
+    named = _callsign(f"track {text}") or _misheard_flight(f"track flight {text}")
+    rows = (gods_eye.last() or {}).get("rows") or []
+    listed = {str(r.get("callsign") or "").strip().upper() for r in rows}
+    return ("track", named[1]) if isinstance(named, tuple) and named[1] in listed else None
+
+
 def _misheard_flight(text: str) -> tuple[str, str] | dict[str, Any] | None:
     """A tail number that came through as "in 728 AM". It counts only as the one
     flight in the last results that ends that way; otherwise Rigel asks."""
@@ -683,7 +737,7 @@ def _misheard_flight(text: str) -> tuple[str, str] | dict[str, Any] | None:
         return m.group("verb").lower(), matches[0]
     said = m.group("name").strip()
     if matches:
-        return _say(f"Which flight? \"{said}\" could be {' or '.join(matches[:3])}.")
+        return {**_say(f"Which flight? \"{said}\" could be {' or '.join(matches[:3])}."), "asked_which": True}
     return _say(f"Which flight? I heard \"{said}\", and none of the flights I last listed end that way.")
 
 
@@ -712,17 +766,55 @@ _TRY_AGAIN = re.compile(r"^(?:(?:no|sorry|okay|ok)[,.\s]+)?(?:try|do)(?:\s+(?:it
 
 _YES = re.compile(r"^(?:yes|yeah|yep|yup|correct|right|sure)(?:[,\s]+(?:it\s+is|that's\s+(?:it|right|correct|the\s+one)))?$|"
                   r"^that's\s+(?:it|right|correct|the\s+one)$", re.I)
-_UNSURE: str | None = None   # the place Rigel just asked about
+_UNSURE: str | None = None    # the place Rigel just asked about
+_ASKED_WHICH = False          # Rigel just asked which of the results was meant
+_ANSWERED = False             # the turn before this one was answered here
+# "What about Paris?" repeats the last request there; so does "and Paris?".
+_WHAT_ABOUT = re.compile(r"^(?:(?:and\s+|so\s+|okay\s+|ok\s+)?(?:what|how)\s+about|(?P<bare>and|now))\s+(?:(?:in|over|near|around|at|for)\s+)?(?P<place>.+)$", re.I)
+
+
+def new_subject() -> None:
+    """A globe request answered elsewhere leaves nothing to say yes to."""
+    global _UNSURE, _ASKED_WHICH, _ANSWERED
+    _UNSURE, _ASKED_WHICH, _ANSWERED = None, False, True
+
+
+def is_yes(text: str) -> bool:
+    return _YES.match(_clean(text)[0]) is not None
+
+
+NOTHING_ASKED = "I haven't asked you a yes or no question just now. What would you like to see?"
 
 
 def answer(text: str) -> dict[str, Any] | None:
     """``{reply, cards, commands}`` for a globe request, or None for anything else."""
-    global _UNSURE
+    global _UNSURE, _ASKED_WHICH, _ANSWERED
+    try:
+        result = _answer_turn(text)
+    except Exception:
+        _UNSURE, _ASKED_WHICH, _ANSWERED = None, False, False
+        raise
+    _UNSURE = result.pop("unsure_place", None) if result else None
+    _ASKED_WHICH = bool(result and result.pop("asked_which", False))
+    _ANSWERED = result is not None
+    return result
+
+
+def _answer_turn(text: str) -> dict[str, Any] | None:
     text, globe = _clean(text)
-    asked_about, _UNSURE = _UNSURE, None
-    if asked_about and _YES.match(text) and gods_eye.in_conversation() and gods_eye.last_request():
-        gods_eye.accept_place(asked_about)
+    guess = False
+    if _YES.match(text) and gods_eye.in_conversation():
+        if not _UNSURE or not gods_eye.last_request():
+            return _say(NOTHING_ASKED) if _ANSWERED else None
+        gods_eye.accept_place(_UNSURE)
         text, _, globe = gods_eye.last_request()
+    elif (m := _WHAT_ABOUT.match(text)) and gods_eye.in_conversation() and gods_eye.last_request():
+        words = m.group("place")
+        place = None if re.search(r"\d", words) or _NOT_PLACES.search(words) else _place(words)
+        if place and (words[0].isupper() or not m.group("bare")):
+            text, old, was_globe = gods_eye.last_request()
+            text, globe = _swap(text, old, place), globe or was_globe
+            guess = not words[0].isupper()
     if m := _TRY_AGAIN.match(text):
         before = gods_eye.last_request()
         if not before or not (globe or gods_eye.in_conversation()):
@@ -741,10 +833,10 @@ def answer(text: str) -> dict[str, Any] | None:
         result, place = _answer_for_place(text, globe)
         if result:
             result.pop("unknown_place", None)
-    if place:
+    if guess and result and (unknown or "unsure_place" in result):
+        return None   # "how about lunch"
+    if place and result:
         gods_eye.remember_request(text, place, globe)
-    if result:
-        _UNSURE = result.pop("unsure_place", None)
     return result
 
 
@@ -761,6 +853,11 @@ def _answer_for_place(text: str, globe: bool) -> tuple[dict[str, Any] | None, st
 
 
 def _answer(text: str, globe: bool) -> dict[str, Any] | None:
+    if globe or gods_eye.in_conversation():
+        if one := _one_of_them(text):
+            return one
+        if picked := _flight_picked(text):
+            return _one_flight(*picked, True)
     if (_POINTS_BACK.match(text) and (globe or gods_eye.in_conversation())) or (globe and _SHOW_ME.match(text)):
         shown = gods_eye.show_last()
         return _say(shown["text"], [shown["card"]] if shown["card"] else [], shown["url"], opened=shown["ok"])

@@ -194,7 +194,7 @@ def test_yes_takes_the_place_that_was_found(wrong_place):
     gods_eye.set_topic(True)
     assert "ITY1" in brain._gods_eye_answer("Yes, that's it.")["reply"]
     assert "ITY1" in brain._gods_eye_answer("flights over Akrapong")["reply"]   # not asked twice
-    assert brain._gods_eye_answer("yes") is None
+    assert brain._gods_eye_answer("yes")["reply"] == globe_intents.NOTHING_ASKED
 
 
 def test_yes_later_is_not_about_the_place(wrong_place):

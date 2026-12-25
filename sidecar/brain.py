@@ -255,10 +255,12 @@ def _gods_eye_answer(text: str) -> dict | None:
 
     text = _name_globe(text)
     if _GODS_EYE_OPEN.search(text):
+        globe_intents.new_subject()
         return {"reply": "Opening God's Eye View.",
                 "commands": [{"action": "open_globe", "args": {}}]}
 
-    if _GODS_EYE_SHOW_LAST.search(text):
+    if _GODS_EYE_SHOW_LAST.search(text) and not globe_intents.points_at_one(text):
+        globe_intents.new_subject()
         shown = gods_eye.show_last()
         return {"reply": shown["text"], "cards": [shown["card"]] if shown["card"] else [],
                 "commands": [gods_eye.open_command(shown["url"])] if shown["ok"] else []}
@@ -275,7 +277,7 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
     Ollama model can't do tool calls), or 'disabled'. Rigel's own
     deterministic answers and command intents behave exactly as in
     ``respond()``."""
-    from sidecar import gods_eye, tool_brain
+    from sidecar import globe_intents, gods_eye, tool_brain
     from sidecar.toolbox_client import ToolBoxUnavailable
 
     text = text.strip()
@@ -290,6 +292,11 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
     if gods_eye_answer is not None:
         gods_eye.set_topic(True)
         return {**out, **gods_eye_answer}
+
+    # A "yes" to nothing sent the model back to an earlier request (live, 2026-12-25).
+    said = next((h["content"] for h in reversed(history or []) if h.get("role") == "assistant"), "?")
+    if was_globe and globe_intents.is_yes(text) and "?" not in said:
+        return {**out, "reply": globe_intents.NOTHING_ASKED}
 
     running_apps_reply = _running_apps_reply(text)
     if running_apps_reply is not None:
