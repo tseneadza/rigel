@@ -4,7 +4,33 @@ Read this first at the start of every Rigel session. Newest entry on top.
 
 ---
 
-## Rigel can use all of God's Eye View, and "show those on the globe" works (2026-12-24, in review)
+## Street level, cockpit and full zoom on the globe (2026-12-25, in review)
+
+Branch `claude/project-thread-3zokrm`, from main at 50878fd (rigel PRs #14 and #15 are merged). Covers what Tony's voice test missed.
+
+**Done**
+- Street level, cockpit view, "zoom in as far as you can go", and the misheard wordings from the Mac's log are matched in `sidecar/globe_intents.py`. Phrases and limits: `docs/features/gods-eye-view.md`.
+- `sidecar/street_level.py` (new) finds the nearest free street-level photo.
+- An open globe window now gets each view as a message (`globe_show_view` in `globe_link.rs`), not a link. Both the sidecar and the desktop app changed, so the app must be rebuilt.
+- A globe request can no longer leave a menu-click approval behind (`brain.respond_with_tools`).
+
+**Verified (cloud container)**
+- Real photo lookups: Atlanta, Paris, Times Square, Denver, Tokyo, London and San Francisco each had one within 200 m; the mid-Atlantic had none.
+- Tony's phrases through the real bridge, then the resulting views in the real globe app in headless Chromium with one stand-in plane: street level, leaving it, cockpit, leaving it, street level from the cockpit, whole earth.
+- Rigel's own window code in a cut-down Tauri app on Linux: a new window opens on the photo, and an open one moves by message.
+- Tests: sidecar 436 passed, 62 failed, all `ModuleNotFoundError: toolbox_approvals` (lives in the ToolBox repo); desktop vitest 142 passed; `vite build` passes.
+
+**Not verified**
+- Anything on the Mac, by voice, or with a real live plane. Place lookup and quakes were stand-ins or blocked here.
+
+**Next**
+1. On the Mac: rebuild from this branch, quit `/Applications/Rigel.app`, and repeat Tony's phrases by voice.
+2. Tony hasn't answered: should "show me flights over X" move an open globe when the globe isn't named? Left as it was.
+3. The cockpit shows the globe's instruments and two panels. Hiding the panels would need a change to God's Eye View.
+
+---
+
+## Rigel can use all of God's Eye View, and "show those on the globe" works (2026-12-24, merged 2026-12-25)
 
 Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floating-windows` (PR #14). Tony approved mockup v2 (`gods-eye-view-floating-windows-v2.html`, in the vault's `Projects/rigel/Mockups/`): result cards beside the globe, for any result with a location.
 

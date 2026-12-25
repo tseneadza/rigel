@@ -99,10 +99,10 @@ export function bareGlobe(url) {
  * window is brought forward and moved to that view. Returns false outside Tauri,
  * and throws when the window can't be made.
  */
-export async function openGlobeWindow(url) {
+export async function openGlobeWindow(url, view) {
   if (!isTauri()) return false;
   try {
-    return await showGlobe(url);
+    return await showGlobe(url, view);
   } catch (err) {
     const { invoke } = await import("@tauri-apps/api/core");
     await invoke("globe_window_failed", { reason: String(err?.message || err) }).catch(() => {});
@@ -110,11 +110,18 @@ export async function openGlobeWindow(url) {
   }
 }
 
-async function showGlobe(url) {
+/** Hands the open globe a view, which it flies to without reloading. */
+async function applyView(view) {
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("globe_show_view", { view });
+}
+
+async function showGlobe(url, view) {
   const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
   const open = await WebviewWindow.getByLabel(LABEL);
   if (open) {
-    if (url) {
+    if (view) await applyView(view);
+    else if (url) {
       const { invoke } = await import("@tauri-apps/api/core");
       await invoke("globe_navigate", { url: bareGlobe(url) });
     }
@@ -134,5 +141,6 @@ async function showGlobe(url) {
     win.once("tauri://error", (event) => reject(new Error(String(event.payload))));
   });
   rememberBounds(win).catch(() => {});
+  if (view?.follow?.cockpit) await applyView(view);   // the link only follows the plane
   return true;
 }

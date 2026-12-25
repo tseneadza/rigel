@@ -25,6 +25,42 @@ pub fn globe_navigate(app: tauri::AppHandle, url: String) -> Result<(), String> 
   window.navigate(url).map_err(|e| e.to_string())
 }
 
+/// Hands the globe a view the way a page that embeds it would (its `gev:view` message, see the globe's
+/// docs/TOOLS.md, "Embed mode"). Waits for the page to be ready, and a newer view replaces one still waiting.
+/// Being asked to follow the plane it already follows can leave the globe in the cockpit, so a view from outside it
+/// ends the following first. The globe applies views in order.
+fn view_script(view: &serde_json::Value) -> String {
+  format!(
+    r#"(() => {{
+  if (location.origin !== "{GLOBE_ORIGIN}") return;
+  const view = {view}, turn = (window.__rigelView = {{}});
+  let tries = 0;
+  const post = (view) => window.postMessage({{ type: "gev:view", id: "rigel", view }}, location.origin);
+  const send = () => {{
+    if (window.__rigelView !== turn) return;
+    if (!document.body?.classList.contains("ui-embed")) {{
+      if (tries++ < 240) setTimeout(send, 250);
+      return;
+    }}
+    if (document.body.classList.contains("cockpit-mode") && !view.follow?.cockpit)
+      post({{ camera: view.camera, layers: view.layers.filter((layer) => layer !== "street-level"), follow: null }});
+    post(view);
+  }};
+  send();
+}})()"#
+  )
+}
+
+#[tauri::command]
+pub fn globe_show_view(app: tauri::AppHandle, view: serde_json::Value) -> Result<(), String> {
+  if !view.is_object() {
+    return Err("not a view".into());
+  }
+  let window = app.get_webview_window(GLOBE_WINDOW).ok_or("the globe window isn't open")?;
+  log::info!("globe window shown a view: camera {} follow {}", view["camera"], view["follow"]);
+  window.eval(view_script(&view)).map_err(|e| e.to_string())
+}
+
 /// The globe window couldn't be made. Only the page knows, and its console isn't kept.
 #[tauri::command]
 pub fn globe_window_failed(reason: String) {
@@ -40,7 +76,14 @@ pub fn log_page_load(webview: &tauri::Webview, payload: &tauri::webview::PageLoa
 
 #[cfg(test)]
 mod tests {
-  use super::globe_url;
+  use super::{globe_url, view_script};
+
+  #[test]
+  fn a_view_goes_in_as_data() {
+    let script = view_script(&serde_json::json!({ "annotations": [{ "label": "\"}); alert(1); //" }] }));
+    assert!(script.contains(r#"{"annotations":[{"label":"\"}); alert(1); //"}]}"#));
+    assert!(script.contains("http://localhost:4173"));
+  }
 
   #[test]
   fn allows_the_globe() {
