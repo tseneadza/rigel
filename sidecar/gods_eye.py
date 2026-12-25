@@ -25,6 +25,7 @@ ToolBox, so nothing would ask Tony first.
 from __future__ import annotations
 
 import asyncio
+import difflib
 import json
 import logging
 import math
@@ -32,10 +33,13 @@ import os
 import re
 import shutil
 import threading
+import unicodedata
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
+
+from sidecar import capitals
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +58,7 @@ MIN_RADIUS_KM = {"aircraft_in_area": 80, "vessels_in_area": 80, "get_active_fire
                  "get_earthquakes": 300, "get_cyclones": 1000}
 POINT_RADIUS_KM, AROUND_POINT_KM = 2, 15   # any other lookup around a place that is only a point
 GROUND_PER_ALTITUDE = 0.55  # the globe's camera height for an area: radius / 0.55 (its src/tools/views.js)
+SURE_SPELLING = 0.8         # how alike a name and a capital must be to correct it before looking it up
 MAX_CARD_ROWS = 25          # the bridge's own default row limit
 MAX_REMEMBERED_ROWS = 200   # the bridge's own maximum
 MAX_FEED_LOOKUPS = 10       # aircraft looked up one by one when they left the area
@@ -231,13 +236,72 @@ def _wider_area(tool: str, arguments: dict[str, Any], data: Any) -> dict[str, An
     return {"lat": center[0], "lon": center[1], "radius_km": wanted} if covered < wanted else None
 
 
+def _named_place(arguments: dict[str, Any]) -> tuple[str, str] | None:
+    """``(argument, place name)`` when a lookup goes by a place's name."""
+    for key in ("area", "location"):
+        where = arguments.get(key)
+        if isinstance(where, dict) and isinstance(where.get("place"), str):
+            return key, where["place"]
+    return None
+
+
+def _spelled(arguments: dict[str, Any]) -> dict[str, Any]:
+    """"Accra Gana" as "Accra, Ghana". The globe's place search always finds
+    something: for that it answered with a street in Italy (live, 2026-12-25)."""
+    named = _named_place(arguments)
+    capital = capitals.sounds_like(named[1], SURE_SPELLING) if named else None
+    return {**arguments, named[0]: {**arguments[named[0]], "place": capital}} if capital else arguments
+
+
+# "0 aircraft in Accra, Greater Accra Region, Ghana; most by ..." names what the place search found.
+_FOUND_PLACE = re.compile(r"(?:^Open|\b(?:in|at|of|over|near|around))\s+(?P<place>(?:(?!\sin\s)[^;:(),])+,[^;:()]*)")
+_ACCEPTED: set[str] = set()   # places Tony said yes to when Rigel wasn't sure
+
+
+def accept_place(name: str) -> None:
+    _ACCEPTED.add(name.strip().lower())
+
+
+def _name_words(name: str) -> list[str]:
+    plain = unicodedata.normalize("NFKD", name.lower().replace("'", "").replace("\u2019", ""))
+    plain = "".join(c for c in plain if not unicodedata.combining(c))
+    return [w for w in re.findall(r"[a-z]+", plain) if len(w) > 2 and w not in ("the", "and", "city")]
+
+
+def _fits(name: str, found: str) -> bool:
+    """Whether the place found could be the one named. Any one word in common is
+    enough. Names come back in the local language ("Roma, Lazio, Italia"), so
+    close spellings count, and a name in another script can't be judged."""
+    words, found_words = _name_words(name), _name_words(found)
+    foreign = sum(c.isalpha() and not unicodedata.name(c, "").startswith("LATIN") for c in found)
+    if len(name.strip()) <= 3 or not words or not found_words or foreign * 2 > sum(map(str.isalpha, found)):
+        return True
+    return any(difflib.SequenceMatcher(None, w, f).ratio() >= 0.65 or (min(len(w), len(f)) >= 4 and (w.startswith(f) or f.startswith(w)))
+               for w in words for f in found_words)
+
+
+def _another_place(arguments: dict[str, Any], summary: str) -> str | None:
+    """The place the globe looked at, when it doesn't fit the one asked for.
+    None when it fits, or when the answer doesn't say."""
+    named = _named_place(arguments)
+    if not named or named[1].strip().lower() in _ACCEPTED or capitals.known(named[1]):
+        return None
+    m = _FOUND_PLACE.search(summary.split(" in God's Eye View")[0])
+    if not m or _fits(named[1], m.group("place")):
+        return None
+    return ", ".join(part.strip() for part in m.group("place").split(",")[:3]).rstrip(". ")
+
+
 def call_tool(tool: str, arguments: dict[str, Any] | None = None, base: str | None = None) -> dict[str, Any]:
     """Run one bridge tool (see ``_call_bridge``). Things asked for by
     the name of a small place are looked for around it, not only inside its
-    boundary; the summary then says how far out."""
+    boundary; the summary then says how far out. ``unsure_place`` is set, to
+    what the globe found, when that doesn't fit the name."""
     global _VIEW
-    arguments = arguments or {}
+    arguments = _spelled(arguments or {})
     response = _call_bridge(tool, arguments, base)
+    if response["ok"] and (found := _another_place(arguments, response.get("summary") or "")):
+        return {**response, "unsure_place": found}
     if tool == SHOW_TOOL and response["ok"] and isinstance(response["data"], dict):
         _VIEW = response["data"].get("view") or _VIEW
     area = _wider_area(tool, arguments, response["data"]) if response["ok"] else None

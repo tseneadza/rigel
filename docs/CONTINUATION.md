@@ -40,9 +40,11 @@ Five requests from Tony's voice test went to the model, and one was answered wit
 - "Tell me the aircraft in God's Eye View" turns the flights layer on.
 - The model can't look up a flight that wasn't named in the message, unless the message points back ("that one") or it found the flight in the same turn.
 
-**Verified (cloud container):** the exact phrases from the log, in tests with a stub globe (`test_globe_misheard.py`). 473 sidecar tests pass; 62 fail for lack of ToolBox's `toolbox_approvals`, as before.
+- Added after a retest on the Mac: the globe's place search finds something for almost any name ("Accra Gana" gave Via Acciaioli in Comacchio, Italy). So a capital with its country, close to the right spelling, is corrected before every lookup, the model's included. If the place found shares no word with the name, Rigel gives no results and says what it found; "yes" accepts it, "try again" and a place replaces it.
 
-**Not verified:** by voice or against the live globe. How the globe's own place search handles "Accra Gana" is unknown: if it returns some other place, Rigel will use that one and name it.
+**Verified (cloud container):** the exact phrases from the log, in tests with a stub globe (`test_globe_misheard.py`), using the globe's own sentences as read from the Mac. 504 sidecar tests pass; 62 fail for lack of ToolBox's `toolbox_approvals`, as before.
+
+**Not verified:** by voice or against the live globe. A name that matches a real place elsewhere is still taken: "Bombay" is a town in New York to the globe. The free place search refuses quick bursts of lookups for a while ("The tool failed; try again later").
 
 ---
 

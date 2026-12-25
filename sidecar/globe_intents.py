@@ -98,7 +98,8 @@ _PLACE_WORDS: list[str] = []   # the words taken as a place in the request being
 
 
 def _place(text: str) -> str | None:
-    """A place name worth looking up, or None if this isn't one."""
+    """A place name worth looking up, or None if this isn't one. A capital
+    that is only misspelled comes back spelled right."""
     _PLACE_WORDS.append(text)
     place = re.sub(r"^the\s+", "", text.strip(" ,'\""), flags=re.I)
     words = re.findall(r"[^\W\d_]+(?:'s)?", place.lower())
@@ -110,7 +111,7 @@ def _place(text: str) -> str | None:
         return capitals.sounds_like(place) if other <= {"a", "an"} else None   # "a craw ganna"
     if "and" in words and place.lower() not in _JOINED_NAMES:
         return None
-    return place
+    return capitals.sounds_like(place, gods_eye.SURE_SPELLING) or place
 
 
 # ── "<show me> <things> <near> <place>" ───────────────────────────────────
@@ -352,6 +353,14 @@ def _failed(response: dict[str, Any]) -> dict[str, Any]:
     return _say(f"God's Eye View couldn't answer that: {error}. {hint}".strip(), [card])
 
 
+def _unsure(asked: str, response: dict[str, Any]) -> dict[str, Any]:
+    """The globe's place search found somewhere that doesn't fit the name, so its answer isn't given."""
+    found = response["unsure_place"]
+    gods_eye.remember(response["tool"], {"rows": []}, f"I wasn't sure I had the right place for {asked}.")
+    return {**_say(f"I'm not sure I have the right place. For {asked}, the globe found {found}. If that's it, say \"yes\". "
+                   "If not, say \"try again\" and the place, with its country or state."), "unsure_place": asked}
+
+
 def _names(rows: list[dict], count: int = 3) -> str:
     names = [gods_eye.row_label(r) for r in rows[:count]]
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
@@ -398,6 +407,8 @@ def _search(tool: str, arguments: dict[str, Any], globe: bool,
         if tool in _OTHERS_CAN_ANSWER and not globe and "offline" not in str(response["error"]):
             return None
         return _failed(response)
+    if response.get("unsure_place"):
+        return _unsure((arguments.get("area") or arguments.get("location"))["place"], response)
     gods_eye.remember(tool, response["data"], response.get("summary") or "")
     text = reply(response) if reply else _local_times((response.get("summary") or "Done.").strip())
     cards = [gods_eye.to_card(response)]
@@ -438,6 +449,8 @@ def _go_to(place: str) -> dict[str, Any]:
     shown = gods_eye.call_tool(gods_eye.SHOW_TOOL, {**keep, "area": {"place": place}})
     if not shown["ok"]:
         return _failed(shown)
+    if shown.get("unsure_place"):
+        return _unsure(place, shown)
     camera = ((shown["data"] or {}).get("view") or {}).get("camera") or {}
     if camera.get("altitude_m", MIN_PLACE_ALTITUDE_M) < MIN_PLACE_ALTITUDE_M:
         higher = {**camera, "altitude_m": MIN_PLACE_ALTITUDE_M}
@@ -583,6 +596,8 @@ def _street(before: str, place: str | None) -> dict[str, Any] | None:
         framed = gods_eye.call_tool(gods_eye.SHOW_TOOL, {"area": {"place": name}})
         if not framed["ok"]:
             return _failed(framed)
+        if framed.get("unsure_place"):
+            return _unsure(name, framed)
     else:
         name = "there"
         view = gods_eye.current_view()
@@ -695,9 +710,19 @@ _TRY_AGAIN = re.compile(r"^(?:(?:no|sorry|okay|ok)[,.\s]+)?(?:try|do)(?:\s+(?:it
                         r"(?:[,.:\s]+(?:(?:with|for|in|over|near|at|using)\s+)?(?P<place>.+))?$", re.I)
 
 
+_YES = re.compile(r"^(?:yes|yeah|yep|yup|correct|right|sure)(?:[,\s]+(?:it\s+is|that's\s+(?:it|right|correct|the\s+one)))?$|"
+                  r"^that's\s+(?:it|right|correct|the\s+one)$", re.I)
+_UNSURE: str | None = None   # the place Rigel just asked about
+
+
 def answer(text: str) -> dict[str, Any] | None:
     """``{reply, cards, commands}`` for a globe request, or None for anything else."""
+    global _UNSURE
     text, globe = _clean(text)
+    asked_about, _UNSURE = _UNSURE, None
+    if asked_about and _YES.match(text) and gods_eye.in_conversation() and gods_eye.last_request():
+        gods_eye.accept_place(asked_about)
+        text, _, globe = gods_eye.last_request()
     if m := _TRY_AGAIN.match(text):
         before = gods_eye.last_request()
         if not before or not (globe or gods_eye.in_conversation()):
@@ -718,6 +743,8 @@ def answer(text: str) -> dict[str, Any] | None:
             result.pop("unknown_place", None)
     if place:
         gods_eye.remember_request(text, place, globe)
+    if result:
+        _UNSURE = result.pop("unsure_place", None)
     return result
 
 

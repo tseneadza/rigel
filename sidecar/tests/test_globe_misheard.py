@@ -49,7 +49,7 @@ def test_try_again_with_the_place_repeats_the_request(places):
     brain._gods_eye_answer("Tell me flights over blurbville")
     places.calls.clear()
     answer = brain._gods_eye_answer("Use God's Eye View and try again, Accra Gana.")
-    assert looked_for(places) == ["Accra Gana", "Accra, Ghana"]
+    assert looked_for(places) == ["Accra, Ghana"]
     assert "GHA101" in answer["reply"] and "FFT2899" not in answer["reply"] and answer["commands"]
 
 
@@ -145,3 +145,89 @@ def test_model_may_look_up_a_flight_it_just_found(globe, monkeypatch):  # noqa: 
     runner = tool_brain._Runner(None, "what is flying in Ghana")
     runner.run("gods_eye_call", {"tool": "aircraft_in_area", "arguments": {"area": {"place": "Ghana"}}})
     assert not runner.run("gods_eye_call", {"tool": "find_aircraft", "arguments": {"callsign": "GHA101"}})[1]
+
+
+# ── the globe's place search finds something for any name ─────────────────
+
+ITALY = "Via Acciaioli, Villaggio Galattico, Comacchio, Emilia-Romagna, Italia"   # what it found for "Accra Gana"
+
+
+@pytest.fixture
+def wrong_place(globe, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(gods_eye, "_ACCEPTED", set())
+    for tool in ("aircraft_in_area", "get_earthquakes", "vessels_in_area"):
+        globe.replies[tool] = ok(tool, {"view": VIEW, "total": 1, "rows": [{"id": "i1", "callsign": "ITY1", "lat": 44.7, "lon": 12.2}]},
+                                 f"1 aircraft in {ITALY}; most by airline: ITY 1.")
+    globe.replies[gods_eye.SHOW_TOOL] = ok(gods_eye.SHOW_TOOL, {"url": "http://127.0.0.1:9/", "view": VIEW},
+                                           f"Open {ITALY} in God's Eye View: http://127.0.0.1:9/")
+    monkeypatch.setattr(gods_eye, "_VIEW", None)
+    return globe
+
+
+@pytest.mark.parametrize("text", [
+    "flights over Accra Gana", "what ships are near Accra Gana", "quakes near Acra Ghana", "take me to Accra Gana on the globe",
+    "what satellites are above Accra, Gana", "take me to street level in Accra Gana", "air quality in Accra Gana"])
+def test_every_route_spells_a_capital_right(globe, text):  # noqa: F811
+    brain._gods_eye_answer(text)
+    arguments = globe.calls[0][1]
+    assert (arguments.get("area") or arguments["location"]) == {"place": "Accra, Ghana"}
+
+
+def test_the_model_gets_the_right_spelling_too(globe, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(gods_eye, "catalog", lambda: {"aircraft_in_area": {"description": "", "input_schema": {}}})
+    tool_brain._Runner(None, "x").run("gods_eye_call", {"tool": "aircraft_in_area", "arguments": {"area": {"place": "Accra Gana"}}})
+    assert globe.calls[0][1]["area"]["place"] == "Accra, Ghana"
+
+
+@pytest.mark.parametrize("text", [
+    "flights over Akrapong", "quakes near Akrapong", "take me to Akrapong on the globe", "take me to street level in Akrapong"])
+def test_a_place_that_does_not_fit_is_not_answered(wrong_place, text):
+    gods_eye.remember("find_aircraft", {"rows": ATLANTA[1:]})
+    answer = brain._gods_eye_answer(text)
+    assert answer["reply"].startswith("I'm not sure I have the right place. For Akrapong, the globe found Via Acciaioli, Villaggio Galattico, Comacchio.")
+    assert answer["cards"] == answer["commands"] == [] and set(answer) == {"reply", "cards", "commands"}
+    assert gods_eye.last() is None and gods_eye.current_view() is None and len(wrong_place.calls) == 1
+
+
+def test_yes_takes_the_place_that_was_found(wrong_place):
+    brain._gods_eye_answer("flights over Akrapong")
+    gods_eye.set_topic(True)
+    assert "ITY1" in brain._gods_eye_answer("Yes, that's it.")["reply"]
+    assert "ITY1" in brain._gods_eye_answer("flights over Akrapong")["reply"]   # not asked twice
+    assert brain._gods_eye_answer("yes") is None
+
+
+def test_yes_later_is_not_about_the_place(wrong_place):
+    brain._gods_eye_answer("flights over Akrapong")
+    gods_eye.set_topic(True)
+    assert brain._gods_eye_answer("tell me a joke") is None
+    assert brain._gods_eye_answer("yes") is None
+
+
+def test_the_model_is_not_given_the_wrong_place(wrong_place, monkeypatch):
+    monkeypatch.setattr(gods_eye, "catalog", lambda: {"aircraft_in_area": {"description": "", "input_schema": {}}})
+    runner = tool_brain._Runner(None, "x")
+    text, is_error = runner.run("gods_eye_call", {"tool": "aircraft_in_area", "arguments": {"area": {"place": "Akrapong"}}})
+    assert is_error and "Comacchio" in text and "ITY1" not in text and runner.cards == []
+
+
+@pytest.mark.parametrize("name, found, fits", [
+    ("Accra Gana", ITALY, False), ("Akrapong", ITALY, False), ("Atlanta", "Atlanta, Georgia, United States", True),
+    ("Rome", "Roma, Lazio, Italia", True), ("Munich", "M\u00fcnchen, Bayern, Deutschland", True),
+    ("O'Hare", "O'Hare International Airport, Chicago, Illinois", True), ("St. Louis", "Saint Louis, Missouri, United States", True),
+    ("Kyoto", "\u4eac\u90fd\u5e02, \u4eac\u90fd\u5e9c, \u65e5\u672c", True), ("NYC", "New York, United States", True),
+    ("Las Vegas", "Paradise, Nevada, United States", False)])
+def test_whether_a_place_fits_its_name(name, found, fits):
+    assert gods_eye._fits(name, found) == fits
+
+
+@pytest.mark.parametrize("name", ["Vienna", "Germany", "Vienna, Austria"])
+def test_english_names_of_capitals_and_countries_are_trusted(name):
+    assert gods_eye._another_place({"area": {"place": name}}, "3 aircraft in Wien, \u00d6sterreich.") is None
+
+
+@pytest.mark.parametrize("summary", [   # as the globe on the Mac writes them
+    f"0 aircraft in {ITALY}.", f"0 earthquakes of M2.5+ in the last 24 hours in {ITALY}.", f"Open {ITALY} in God's Eye View: http://x/"])
+def test_the_place_is_read_out_of_the_globes_sentence(summary):
+    assert gods_eye._another_place({"area": {"place": "Akrapong"}}, summary) == "Via Acciaioli, Villaggio Galattico, Comacchio"
+    assert gods_eye._another_place({"area": {"place": "Akrapong"}}, "Nothing found.") is None

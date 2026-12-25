@@ -68,12 +68,21 @@ def _index() -> dict[str, str]:
 _BY_SOUND = _index()
 
 
-def sounds_like(name: str) -> str | None:
-    """The one capital, with its country, that ``name`` sounds like."""
+_KNOWN = {part.lower() for place in _BY_SOUND.values() for part in (place, *place.split(", "))}
+
+
+def known(name: str) -> bool:
+    """Whether this is a capital or a country, spelled as it is in English."""
+    return name.strip().lower() in _KNOWN
+
+
+def sounds_like(name: str, alike: float = 0.6) -> str | None:
+    """The one capital, with its country, that ``name`` sounds like. ``alike``
+    is how much of the spelling must agree as well, from 0 to 1."""
     key = _consonants(name)
     place = _BY_SOUND.get(key) if len(key) >= 4 else None
     if not place:
         return None
     # Consonants alone would make "two weekend" into Ottawa, Canada.
     letters = [re.sub(r"[^a-z]", "", n.lower()) for n in (name, place)]
-    return place if difflib.SequenceMatcher(None, *letters).ratio() >= 0.6 else None
+    return place if difflib.SequenceMatcher(None, *letters).ratio() >= alike else None

@@ -329,6 +329,9 @@ class _Runner:
             return ("The user didn't name that flight in this message, so it's from an earlier answer. Don't use it. "
                     "Look up what they asked for now, or say you couldn't find it.", True)
         response = gods_eye.call_tool(tool, arguments)
+        if response.get("unsure_place"):
+            return (f"The place search found {response['unsure_place']}, which doesn't fit the name, so there is no answer. "
+                    "Tell the user what it found and ask for the place with its country or state. Don't report results for it.", True)
         ok = response["ok"]
         if ok:
             if tool == gods_eye.SHOW_TOOL:

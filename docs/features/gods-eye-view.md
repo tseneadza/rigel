@@ -65,6 +65,7 @@ and never fall back to clicking a menu item in another app.
 - "Try again" repeats the last request that named a place. "Try again, Accra" repeats it for another place.
 - A capital city that came through wrong ("a craw ganna") is matched by sound when the globe can't find it.
 - "Track in 728 AM" means N728AM if that is the only listed flight ending in 728AM. If not, Rigel asks which one.
+- If the place the globe found doesn't fit the name, Rigel says what it found and asks. "Yes" goes ahead with it.
 - If a place can't be found, Rigel says so and doesn't fall back on earlier results.
 
 ## How far "near" reaches
