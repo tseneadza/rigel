@@ -32,6 +32,8 @@ mod tests {
   fn allows_the_globe() {
     let url = "http://localhost:4173/#v=2&lat=33.7545&lon=-84.3898&alt=38048&l=f";
     assert_eq!(globe_url(url).unwrap().as_str(), url);
+    let bare = "http://localhost:4173/?embed=1#v=2&lat=33.7545";
+    assert_eq!(globe_url(bare).unwrap().as_str(), bare);
   }
 
   #[test]

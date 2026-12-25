@@ -21,9 +21,10 @@ vi.mock("@tauri-apps/api/window", () => ({
   currentMonitor: async () => screen,
   availableMonitors: async () => [screen],
 }));
-import { besideRigel, onScreen, openGlobeWindow } from "../godsEyeWindow.js";
+import { bareGlobe, besideRigel, onScreen, openGlobeWindow } from "../godsEyeWindow.js";
 
-const URL = "http://localhost:4173/#v=2&lat=33.75";
+const VIEW = "http://localhost:4173/#v=2&lat=33.75";
+const BARE = "http://localhost:4173/?embed=1#v=2&lat=33.75";
 const SCREEN = { x: 0, y: 0, width: 1440, height: 900 };
 
 describe("openGlobeWindow", () => {
@@ -38,13 +39,13 @@ describe("openGlobeWindow", () => {
 
   it("does nothing outside the app", async () => {
     delete window.__TAURI_INTERNALS__;
-    expect(await openGlobeWindow(URL)).toBe(false);
+    expect(await openGlobeWindow(VIEW)).toBe(false);
     expect(h.created).toEqual([]);
   });
 
   it("opens on the view it was given, beside Rigel", async () => {
-    await openGlobeWindow(URL);
-    expect(h.created[0].options).toMatchObject({ url: URL, x: 612, y: 50 });
+    await openGlobeWindow(VIEW);
+    expect(h.created[0].options).toMatchObject({ url: BARE, x: 612, y: 50 });
   });
 
   it("opens where it was last left, unless that screen is gone", async () => {
@@ -58,10 +59,18 @@ describe("openGlobeWindow", () => {
 
   it("moves an open window to the new view instead of opening another", async () => {
     h.open = { unminimize: vi.fn(async () => {}), setFocus: vi.fn(async () => {}) };
-    await openGlobeWindow(URL);
-    expect(h.invoke).toHaveBeenCalledWith("globe_navigate", { url: URL });
+    await openGlobeWindow(VIEW);
+    expect(h.invoke).toHaveBeenCalledWith("globe_navigate", { url: BARE });
     expect(h.open.setFocus).toHaveBeenCalled();
     expect(h.created).toEqual([]);
+  });
+});
+
+describe("bareGlobe", () => {
+  it("asks for the globe without panels or voice controls, once", () => {
+    expect(bareGlobe()).toBe("http://localhost:4173/?embed=1");
+    expect(bareGlobe(VIEW)).toBe(BARE);
+    expect(bareGlobe(BARE)).toBe(BARE);
   });
 });
 

@@ -5,6 +5,9 @@
  *
  * The window first opens beside Rigel's, so it doesn't cover the result cards,
  * and after that wherever Tony last left it.
+ *
+ * It shows only the globe: `?embed=1` is the globe app's own bare view, with no
+ * panels, HUD or voice controls, so the only voice is Rigel's.
  */
 const GLOBE_URL = "http://localhost:4173";
 const LABEL = "gods-eye";
@@ -84,6 +87,13 @@ async function rememberBounds(win) {
   await win.onResized(save);
 }
 
+/** The same view of the globe with nothing drawn over it. */
+export function bareGlobe(url) {
+  const bare = new URL(url || GLOBE_URL);
+  bare.searchParams.set("embed", "1");
+  return bare.href;
+}
+
 /**
  * Opens the globe, on `url` when given (a view one of its tools made). An open
  * window is brought forward and moved to that view. Returns false outside Tauri.
@@ -95,14 +105,14 @@ export async function openGlobeWindow(url) {
   if (open) {
     if (url) {
       const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("globe_navigate", { url });
+      await invoke("globe_navigate", { url: bareGlobe(url) });
     }
     await open.unminimize().catch(() => {});
     await open.setFocus();
     return true;
   }
   const win = new WebviewWindow(LABEL, {
-    url: url || GLOBE_URL,
+    url: bareGlobe(url),
     title: "God's Eye View",
     ...(await startBounds().catch(() => DEFAULT_SIZE)),
     resizable: true,

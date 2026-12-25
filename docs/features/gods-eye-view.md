@@ -33,6 +33,16 @@ result there, or say "show me those on the globe" afterwards.
 - Drawing pins, arrows or routes, cockpit view, street-level photos, and camera heading or tilt.
 - Questions with two parts, a time other than now, or "near me".
 
+## The window
+
+Rigel opens the globe's bare view (`?embed=1`): only the globe, with no panels, HUD or voice controls. Press V in the window for the
+controls, and V again to hide them.
+
+## Follow-ups
+
+Right after a globe request, "show me their positions", "where are they" or "put them on the map" shows the last results on the globe.
+After another subject, name the globe: "show me those on the globe". Requests that are only about the globe never use ToolBox.
+
 ## How far "near" reaches
 
 A place name means its own boundary to the globe, so Rigel searches at least this far around it, and says so: quakes 190 miles,

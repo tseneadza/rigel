@@ -21,13 +21,22 @@ from sidecar import gods_eye
 
 _BEFORE = re.compile(
     r"^(?:(?:hey|hi|ok|okay|yo)[,\s]+|rigel[,\s]+|(?:please|now|just)[,\s]+|"
-    r"(?:can|could|would|will)\s+you\s+(?:please\s+)?|(?:i\s+want|i'd\s+like)\s+(?:you\s+)?to\s+|"
+    r"(?:can|could|would|will)\s+you\s+(?:please\s+)?|(?:i\s+want|i'd\s+like)\s+(?:you\s+)?to\s+(?!see\b)|"
+    r"you\s+(?=(?:show|put|display|pull|bring)\b)|"
     r"(?:tell|show)\s+me\s+(?=(?:what|which|how|when|where)\b))", re.I)
 _AFTER = re.compile(
     r"[,\s]+(?:please|for\s+me|right\s+now|now|currently|at\s+the\s+moment|today|live|recently|lately|"
     r"in\s+the\s+(?:last|past)\s+(?:24\s+hours|day))$", re.I)
 _GLOBE = r"(?:the\s+)?(?:god'?s\s+eye(?:\s+view)?(?:\s+globe)?|globe)"
 _ON_GLOBE = re.compile(rf"\s+(?:up\s+)?(?:on|in|using|with)\s+{_GLOBE}$", re.I)
+_SHOW_VERB = r"(?:show|put|display|plot|pull\s+up|bring\s+up)"
+# "I'd like to see the flights ..." asks for the same thing as "show me the flights ...".
+_SEE = re.compile(r"^(?:i\s+(?:want|wanna|need)(?:\s+to)?|i'd\s+like\s+to|i\s+would\s+like\s+to|(?:can|could|may)\s+i|let\s+me)\s+see\s+", re.I)
+# The globe named first: "on the globe, show me ...", "open the globe and show me ...", "show me on the globe the ...".
+_GLOBE_FIRST = re.compile(
+    rf"^(?:(?:on|in|using|with)\s+{_GLOBE}[,\s]+|(?:use|open|bring\s+up|pull\s+up|launch|go\s+to)\s+(?:up\s+)?{_GLOBE}[,\s]+(?:to|and|then)\s+)"
+    rf"(?={_SHOW_VERB}\b|find\b|what|which|where|how\b)", re.I)
+_GLOBE_MIDDLE = re.compile(rf"^({_SHOW_VERB}(?:\s+me)?)\s+(?:up\s+)?on\s+{_GLOBE}\s+(?=\S)", re.I)
 
 
 def _clean(text: str) -> tuple[str, bool]:
@@ -35,10 +44,12 @@ def _clean(text: str) -> tuple[str, bool]:
     text = " ".join(text.replace("\u2019", "'").split()).strip()
     globe = False
     while True:
-        shorter = _AFTER.sub("", _BEFORE.sub("", text.rstrip(" .,?!")))
-        without = _ON_GLOBE.sub("", shorter)
+        shorter = _SEE.sub("show me ", _AFTER.sub("", _BEFORE.sub("", text.rstrip(" .,?!"))))
+        without = _GLOBE_MIDDLE.sub(r"\1 ", _GLOBE_FIRST.sub("", _ON_GLOBE.sub("", shorter)))
         globe = globe or without != shorter
         if without == text:
+            if globe:   # "put the flights over Atlanta on the globe"
+                text = re.sub(rf"^{_SHOW_VERB}\s+(?:me\s+)?", "show me ", text, flags=re.I)
             return text, globe
         text = without
 
@@ -83,7 +94,7 @@ _LEAD = (r"(?:(?:show|give|get|find|list|check|tell)(?:\s+(?:me|us))?(?:\s+about
          r"(?:what|which)(?:'s|\s+is|\s+are|\s+kinds?\s+of)?\s+|how\s+many\s+|(?:what|how)\s+about\s+|"
          r"(?:are|is)\s+there\s+|(?:do|can)\s+you\s+see\s+|(?:let\s+me|i\s+want\s+to)\s+see\s+)?")
 _LEAD_PAST = _LEAD[:-2] + r"|(?:were|was)\s+there\s+|(?:have|has)\s+there\s+been\s+)?"
-_BE = r"(?:\s+(?:are|is)(?:\s+there)?)?(?:\s+(?:currently|now|right\s+now))?"
+_BE = r"(?:\s+(?:(?:that|which)\s+)?(?:are|is)(?:\s+there)?)?(?:\s+(?:currently|now|right\s+now))?"
 _OVER = r"(?:over|above|near|around|close\s+to|by)"
 _NEAR = r"(?:near|around|in|at|by|close\s+to|outside|over)"
 _AT_SEA = r"(?:near|around|in|by|close\s+to|outside|off(?:\s+of)?(?:\s+the\s+coast\s+of)?|at)"
@@ -246,6 +257,22 @@ _KEY_HINTS = {"vessels_in_area": "Live ships need a free AISStream key in the gl
 # Ordinary questions that ToolBox may also have a tool for. If the globe can't
 # answer one, it goes to the model instead of ending in an error.
 _OTHERS_CAN_ANSWER = ("get_air_quality", "get_traffic_flow", "get_weather_map")
+
+
+# ── "their positions" ─────────────────────────────────────────────────────
+
+# Pointing back at the last results. "Show me those" could mean anything, so
+# this counts only when the globe is named or was the subject just before.
+_THEM = r"(?:those|these|them|they|that|it|all\s+of\s+(?:them|those))"
+_FOUND = r"(?:flights?|planes?|aircraft|airplanes?|airlines?|jets?|ships?|boats?|vessels?|satellites?|quakes?|earthquakes?|fires?|storms?|ones|results?)"
+_WHERE = r"(?:positions?|locations?|whereabouts)"
+_POINTS_BACK = re.compile(
+    rf"^(?:{_SHOW_VERB}\s+(?:me\s+)?(?:{_THEM}(?:\s+{_FOUND})?|(?:their|its|the|those|these)\s+(?:(?:exact|current)\s+)?{_WHERE}"
+    rf"(?:\s+of\s+{_THEM}(?:\s+{_FOUND})?)?)|(?:show\s+me\s+)?where\s+{_THEM}(?:\s+{_FOUND})?\s+(?:are|is)|"
+    rf"where\s+(?:are|is)\s+{_THEM}(?:\s+{_FOUND})?|what\s+(?:are|is)\s+(?:their|its)\s+{_WHERE})"
+    r"(?:\s+(?:up\s+)?on\s+(?:the|a)\s+map)?$", re.I)
+_NO_PLACE = re.compile(rf"^(?:(?:tell|show)\s+me\s+)?(?:what|which|how\s+many)\s+(?:{_PLANES})\s+(?:are|is)\s+"
+                       r"(?:currently\s+|now\s+)?(?:flying|up|in\s+(?:the\s+)?(?:air|sky))$", re.I)
 
 
 # ── answers ───────────────────────────────────────────────────────────────
@@ -479,6 +506,11 @@ def answer(text: str) -> dict[str, Any] | None:
     """``{reply, cards, commands}`` for a globe request, or None for anything else."""
     text, globe = _clean(text)
 
+    if _POINTS_BACK.match(text) and (globe or gods_eye.in_conversation()):
+        shown = gods_eye.show_last()
+        return _say(shown["text"], [shown["card"]] if shown["card"] else [], shown["url"], opened=shown["ok"])
+    if _NO_PLACE.match(text):
+        return _say("Where should I look? Try \"what's flying over Atlanta\".")
     if _FOLLOW_ISS.match(text) and (globe or re.match(r"track|follow", text, re.I)):
         return _show({"camera": WHOLE_EARTH, "layers": ["satellites"], "follow": {"kind": "satellite", "id": "25544"}},
                      "Following the space station on the globe.")

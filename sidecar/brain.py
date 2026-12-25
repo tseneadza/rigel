@@ -218,6 +218,17 @@ _GODS_EYE_SHOW_LAST = re.compile(
     r"(?:god['\u2019]?s eye(?: view)?(?: globe)?|globe)(?:\s+(?:please|now|for me))*\s*[.!?]*$", re.I)
 
 
+_NAMES_GLOBE = re.compile(r"\bgod['\u2019]?s\s+eye\b|\bthe\s+globe\b", re.I)
+_NEEDS_TOOLBOX = re.compile(
+    r"\b(?:e-?mails?|mail|messages?|text|slack|calendar|remind(?:er)?|notes?|files?|folders?|documents?|save|send|write|"
+    r"git|github|repo|code|commit|log|logs|disk|memory|cpu|process(?:es)?|restart|install)\b", re.I)
+
+
+def _only_about_globe(text: str) -> bool:
+    """Names the globe, and nothing ToolBox might be needed for as well."""
+    return bool(_NAMES_GLOBE.search(text)) and not _NEEDS_TOOLBOX.search(text)
+
+
 def _gods_eye_answer(text: str) -> dict | None:
     """Deterministic God's Eye View intents: no LLM, so they work while the brain is offline.
 
@@ -260,6 +271,7 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
         return out
 
     gods_eye_answer = _gods_eye_answer(text)
+    gods_eye.set_topic(gods_eye_answer is not None)
     if gods_eye_answer is not None:
         return {**out, **gods_eye_answer}
 
@@ -275,7 +287,11 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
     )
     reply: str | None = None
     commands: list[dict] = []
-    if enabled and supported:
+    # A request that is only about the globe never needs ToolBox, so it can't end in one of its approvals.
+    globe_only = supported and _only_about_globe(text) and gods_eye.health()[0]
+    if globe_only:
+        out["toolbox"] = {"state": "available" if enabled else "disabled"}
+    elif enabled and supported:
         try:
             reply, commands, steps = tool_brain.respond(text, llm_config, toolbox_config, history, cards=out["cards"])
         except ToolBoxUnavailable as e:
@@ -296,8 +312,8 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
                           else f"{llm_config.get('ollama_model')} doesn't support tool calling"}
 
     # ToolBox off or down doesn't take the globe with it: Rigel reaches that directly.
-    if reply is None and supported and out["toolbox"]["state"] in ("disabled", "offline") \
-            and not out["tool_steps"] and gods_eye.health()[0]:
+    if reply is None and supported and (globe_only or (
+            out["toolbox"]["state"] in ("disabled", "offline") and not out["tool_steps"] and gods_eye.health()[0])):
         try:
             reply, commands, steps = tool_brain.respond(
                 text, llm_config, toolbox_config, history, use_toolbox=False, cards=out["cards"])
@@ -325,6 +341,7 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
     if len(opens) > 1:   # one window: keep the one with a view to open on
         keep = next((c for c in opens if c["args"].get("url")), opens[0])
         commands = [c for c in commands if c.get("action") != "open_globe" or c is keep]
+    gods_eye.set_topic(bool(opens) or any(str(s.get("tool")).startswith("gods-eye-view.") for s in out["tool_steps"]))
     out["reply"], out["commands"] = reply, commands
     return out
 

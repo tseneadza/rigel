@@ -19,7 +19,7 @@ Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floatin
 **Verified (cloud container)**
 - Whole flow through `/api/rigel/chat` against the real globe app and bridge, with a scripted model and three stubbed flights (OpenSky is blocked there): search, one flight dropped from the feed, "Can you show me those airlines on the God's Eye View globe?", then the same request with the globe unreachable.
 - The returned link moved the real globe page to Atlanta in headless Chromium. The cards were checked in Rigel's real UI in the browser.
-- Desktop vitest 138 passed; `vite build` passes. Sidecar: 342 passed, 62 failed. All 62 fail with `ModuleNotFoundError: toolbox_approvals` (it lives in the ToolBox repo), and they failed the same way before this work.
+- Desktop vitest 138 passed; `vite build` passes. Sidecar: 62 failed, 369 passed. All 62 fail with `ModuleNotFoundError: toolbox_approvals` (it lives in the ToolBox repo), and they failed the same way before this work.
 - Rust: `globe_link.rs` compiles and its tests pass in a cut-down crate without the voice code.
 
 **Fixed after the first run on the Mac (2026-12-24)**
@@ -34,6 +34,12 @@ Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floatin
 - Checked: nine requests in a row through `/api/rigel/chat` and the real bridge with the model blocked, 0.2 to 1 s each (stand-in flights and place lookup). Every call matches the globe's own input schemas.
 - On the Mac's globe, ships and traffic fail and active fires and air quality ask for a key.
 - Second Mac test: these worked through chat in about 0.4 to 2.5 s. Fixed after it: "track CAL5345" (any listed callsign now works). The ISS time was right: the globe gave 13:30:16 UTC, which is 8:30 AM Eastern.
+
+**Fourth fix (2026-12-25): what Tony found on the first real try**
+- **Two voices.** Rigel's window now opens the globe's own bare view (`?embed=1`, set in `godsEyeWindow.js`), which hides the globe's voice button, panels and HUD. God's Eye View itself is unchanged. What spoke during Tony's test isn't proven: the globe's log had nothing for that day. If a second voice is still heard, look outside this window.
+- **Too busy.** Same change. Pressing V inside the globe window brings its controls back until it reloads; the voice button stays hidden. The "Data attribution" link always stays.
+- **ToolBox.** "You show me their positions." went to llama3.1:8b, which looked for the globe's tools in ToolBox and then claimed to be waiting for an approval; `approvals.log` shows none was opened. Now: follow-ups like that, and "I want to see / put / open the globe and show me ... over <place>", are matched in code; a request only about the globe gives the model no ToolBox; a globe tool called through ToolBox runs directly; and an invented "waiting for approval" is replaced.
+- Checked here: the bare view on the real globe app in headless Chromium (one attribution link left, a new link moves it without a reload), sidecar and desktop tests. Not yet run on the Mac.
 
 **Third fix (2026-12-25): "near" a small place**
 - "Quakes near Tokyo" said 0 while there was a 4.8 about 40 km away: the globe returns Tokyo as a single point. Searches by place name now reach at least 300 km for quakes, 1,000 km for storms and 80 km for aircraft, ships and fires (`gods_eye.MIN_RADIUS_KM`), and Rigel says how far it looked. Checked: searching 300 km around Tokyo by coordinates found that quake on the Mac's globe. Rerun on the Mac at 178d022: "quakes near Tokyo" now finds it.

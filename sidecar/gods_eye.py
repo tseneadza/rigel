@@ -289,6 +289,7 @@ def _call_bridge(tool: str, arguments: dict[str, Any], base: str | None = None) 
 
 _LAST: dict[str, Any] | None = None
 _VIEW: dict[str, Any] | None = None   # the view last put on the globe
+_TOPIC = False                        # the previous turn was about the globe
 
 
 def current_view() -> dict[str, Any] | None:
@@ -355,10 +356,21 @@ def last() -> dict[str, Any] | None:
     return _LAST if _LAST and _LAST["rows"] else None
 
 
+def in_conversation() -> bool:
+    """Whether the last thing Rigel was asked was about the globe."""
+    return _TOPIC
+
+
+def set_topic(globe: bool) -> None:
+    global _TOPIC
+    _TOPIC = globe
+
+
 def forget() -> None:
     """A new chat starts with nothing for "those" to mean."""
     global _LAST
     _LAST = None
+    set_topic(False)
 
 
 def _is_aircraft(result: dict[str, Any]) -> bool:

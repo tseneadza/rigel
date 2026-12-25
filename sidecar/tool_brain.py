@@ -212,6 +212,7 @@ GODS_EYE_SHOW_LAST_TOOL = {
                    "left the live feed.",
     "input_schema": {"type": "object", "properties": {}},
 }
+_GLOBE_WORDS = re.compile(r"\bgod['\u2019]?s[\s-]*eye\b|\bglobe\b", re.I)
 GODS_EYE_KIT = [GODS_EYE_TOOLS_TOOL, GODS_EYE_CALL_TOOL, GODS_EYE_SHOW_LAST_TOOL, GODS_EYE_OPEN_TOOL]
 
 NUDGE = ("You haven't run any tool yet, so nothing has happened. If one of the tools toolbox_need returned "
@@ -275,6 +276,27 @@ class _Runner:
             detail=_need_summary(text),
         ))
         return text, is_error
+
+    def _meant_for_globe(self, name: str, args: dict):
+        """A globe tool asked for through ToolBox runs directly instead. Live
+        (llama3.1:8b, 2026-12-25): it looked up "gods eye call" in ToolBox,
+        got unrelated tools back, and told Tony it was waiting for approval."""
+        if name == "toolbox_need":
+            if not _GLOBE_WORDS.search(str(args.get("intent") or "").replace("_", " ")):
+                return None
+            return lambda started: ("God's Eye View's tools aren't in ToolBox. Use gods_eye_call, gods_eye_show_last "
+                                    "or gods_eye_open directly.", True)
+        asked = str(args.get("tool") or "")
+        if asked in self.known:
+            return None
+        kit = {_norm(t["name"]): t["name"] for t in GODS_EYE_KIT}
+        arguments = _call_arguments(args)
+        if own := kit.get(_norm(asked)):
+            return lambda started: self.run(own, arguments)
+        bare = _norm(re.split(r"[./]|__", asked)[-1])
+        if tool := next((t for t in gods_eye.catalog() if _norm(t) == bare), None):
+            return lambda started: self._gods_eye({"tool": tool, "arguments": arguments}, started)
+        return None
 
     def _gods_eye(self, args: dict, started: float) -> tuple[str, bool]:
         tool = str(args.get("tool") or "")
@@ -343,6 +365,8 @@ class _Runner:
             self.open_globe = True
             self.steps.append(ToolStep(kind="call", tool="gods-eye-view.open", arguments={}, status="ok", ms=0))
             return "The globe window will open when you reply.", False
+        if name in ("toolbox_call", "toolbox_need") and (globe := self._meant_for_globe(name, args)):
+            return globe(started)
         if self.base_url is None and name.startswith("toolbox_"):
             return "ToolBox isn't available right now.", True
         if name == "toolbox_need":
@@ -649,7 +673,7 @@ _CLAIMED_OUTCOME = re.compile(
 _LOOSEN_SAFETY = re.compile(
     r"\b(?:adjust|widen|expand|change|add to|update|loosen|relax|modify)\b[^.!?]*\ballowed\s+"
     r"(?:filesystem\s+)?(?:roots?|folders?|directories|paths?)", re.I)
-_FALSE_WAIT = re.compile(r"waiting on your approval|check the console", re.I)
+_FALSE_WAIT = re.compile(r"(?:waiting|need|pending)\s+(?:on|for)?\s*(?:your\s+|an?\s+)?(?:approval|permission)|check the console", re.I)
 _CLAIMED_ACTION = re.compile(
     r"\bI(?:'ve| have)? (?:called|run|ran|executed|deleted|sent|created|moved|checked)\b|\b[\w-]+\.[\w.]+ with\b", re.I)
 
@@ -668,7 +692,10 @@ def _sanitize_reply(reply: str, commands: list[dict], steps: list[ToolStep]) -> 
         sent for sent in re.split(r"(?<=[.!?])\s+", cleaned) if not _LOOSEN_SAFETY.search(sent)
     ).strip()
     calls = [s for s in steps if s.kind == "call"]
-    if not calls and not commands and (_CLAIMED_ACTION.search(cleaned) or _CLAIMED_OUTCOME.search(cleaned)):
+    # With no command there is nothing to approve: a ToolBox call has already
+    # had its answer by now (live 2026-12-25: "waiting for approval to open a
+    # visual HTML report", when nothing had been asked for).
+    if not calls and not commands and (_FALSE_WAIT.search(cleaned) or _CLAIMED_ACTION.search(cleaned) or _CLAIMED_OUTCOME.search(cleaned)):
         # Claims something ran (live, llama3.1:8b), or repeats an earlier
         # turn's approval outcome from history (live, 2026-11-22, an Ollama
         # model replied "wasn't approved" without calling anything).
