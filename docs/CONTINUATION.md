@@ -4,6 +4,16 @@ Read this first at the start of every Rigel session. Newest entry on top.
 
 ---
 
+## Voice: fast routes and typed stop (2026-12-25, branch claude/project-thread-ryppf7, from main 50878fd)
+
+- DONE: `desktop/src/voiceRoutes.js`. Whole-sentence routes run before the brain, in `sendChat` (`api.js`), so typed and spoken input both use them. Routes: stop ("stop", "wait", "be quiet", "that's enough", optional "Rigel,"), time, date. Stop calls the existing `stopSpeaking()` (`voice_stop_speaking`).
+- VERIFIED (container): vitest `voiceRoutes.test.js` 16 pass; full desktop suite 156 pass; `vite build` passes.
+- NOT VERIFIED: stop cutting real speech on the Mac; the mid-sentence pause test (added to the checklist in `docs/features/voice-pipeline.md`).
+- NOT DONE: spoken stop. Rigel ignores the mic while it talks (speech gate in `voice/mod.rs`), so a spoken "stop" needs a design. Tony wants it.
+- Build on `globe_intents.py` pattern for globe; this change does not touch it.
+
+---
+
 ## Rigel can use all of God's Eye View, and "show those on the globe" works (2026-12-24, in review)
 
 Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floating-windows` (PR #14). Tony approved mockup v2 (`gods-eye-view-floating-windows-v2.html`, in the vault's `Projects/rigel/Mockups/`): result cards beside the globe, for any result with a location.

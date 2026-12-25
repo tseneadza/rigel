@@ -1,3 +1,4 @@
+import { runLocalRoute } from "./voiceRoutes.js";
 // Thin client for the Rigel sidecar. Base URL is overridable at build time
 // via VITE_RIGEL_API so the packaged Tauri app and dev server can differ.
 const BASE = import.meta.env.VITE_RIGEL_API || "http://localhost:5140";
@@ -15,8 +16,13 @@ export const getState = () => req("/api/rigel/state");
 export const getLogs = (limit = 50) => req(`/api/rigel/logs?limit=${limit}`);
 export const getHandlers = () => req("/api/rigel/handlers");
 export const getRunningApps = () => req("/api/rigel/running-apps");
-export const sendChat = (text) =>
-  req("/api/rigel/chat", { method: "POST", body: JSON.stringify({ text }) });
+// Fast routes (stop, time, date) answer here, before the brain. Typed and
+// spoken sentences both come through sendChat, so both get the same routes.
+export const sendChat = async (text) => {
+  const local = await runLocalRoute(text);
+  if (local) return local;
+  return req("/api/rigel/chat", { method: "POST", body: JSON.stringify({ text }) });
+};
 export const approveCommand = (id) =>
   req(`/api/rigel/commands/${id}/approve`, { method: "POST" });
 export const rejectCommand = (id) =>
