@@ -25,6 +25,7 @@ speech. No accounts, no network calls, no audio leaves the machine.
   it transcribes and thinks, then **"Speaking…"** while the reply plays.
 - **Rigel is deaf while it talks.** Wake-word detection is muted for the
   duration of a spoken reply plus 0.7 s, so it can't hear itself.
+  The one exception is the [stop word](#stop-word), if you recorded one.
 - **Typed replies stay silent** unless you tick *Also speak replies to
   typed messages*. Voice-initiated replies are always spoken.
 - **Voice picker:** any installed macOS voice (`say -v ?`). The default,
@@ -151,6 +152,8 @@ await speak("Hello there", "Samantha");
   - [ ] Mic permission denied → clear in-app message.
   - [ ] Mid-sentence pause: say "Rigel, open … (pause about one second) … Safari". It must reach Rigel as one sentence, not be cut at the pause.
   - [ ] Stop while Rigel is talking, typed: type "stop" during a reply. The speech stops at once and nothing more is spoken.
+  - [ ] Stop word, spoken during a long reply: the speech stops, and nothing is recorded or sent.
+  - [ ] Echo: with a stop word recorded, Rigel gets through several long replies without cutting itself off.
   - [ ] Fast routes: "what time is it" and "what's the date" answer at once with no model. A longer sentence that mentions the time still goes to the brain.
 
 ## Fast Routes (no model)
@@ -158,7 +161,10 @@ await speak("Hello there", "Samantha");
 - **stop**: "stop", "stop talking", "wait", "be quiet", "that's enough" (optionally after "Rigel,"). Cuts the current reply through `stopSpeaking()`. Nothing is spoken afterwards.
 - **time**: "what time is it". **date**: "what's the date", "what day is it".
 
-Spoken stop during a reply is not done yet. The listener is deaf while Rigel speaks (speech gate), so it needs a design for listening during speech.
+These turns never reach the sidecar, so they are not in the saved chat history.
+
+## Stop Word
+Say it while Rigel is talking to cut the reply off. Record it in Settings > Voice (three takes, like the wake phrase); it is saved as `~/.rigel/stopword.rpw`. The listener checks for it only while Rigel speaks, and a hit starts no recording. With no stop word recorded, Rigel stays deaf while it talks.
 
 ## Known Limitations
 - Wake word is speaker- and mic-specific: re-record if you switch mics

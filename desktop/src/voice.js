@@ -85,6 +85,27 @@ export async function clearWakeword() {
   await invoke("voice_clear_wakeword");
 }
 
+/** Records the stop word (three takes, like the wake phrase). Emits enroll-progress with phrase "stop". */
+export async function enrollStopword() {
+  if (!isTauri()) {
+    throw new Error("Voice features require the packaged desktop app.");
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke("voice_enroll_stopword");
+}
+
+export async function getStopwordStatus() {
+  if (!isTauri()) return false;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke("voice_stopword_status");
+}
+
+export async function clearStopword() {
+  if (!isTauri()) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("voice_clear_stopword");
+}
+
 /** Subscribes to voice://enroll-progress events ({stage, index, total}). Returns an unlisten fn. */
 export async function onEnrollProgress(callback) {
   if (!isTauri()) return () => {};

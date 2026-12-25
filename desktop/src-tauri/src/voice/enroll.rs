@@ -175,6 +175,9 @@ fn enroll(app: &AppHandle, phrase: &str, model_path: PathBuf) -> Result<PathBuf,
         let _ = std::fs::remove_dir_all(tmp_dir);
     };
 
+    // Keeps the stop word's debug copies from overwriting the wake word's.
+    let debug_tag = if phrase == "rigel" { String::new() } else { format!("{phrase}_") };
+
     let mut sample_paths = Vec::with_capacity(SAMPLES_NEEDED);
     for i in 0..SAMPLES_NEEDED {
         let _ = app.emit(
@@ -229,13 +232,13 @@ fn enroll(app: &AppHandle, phrase: &str, model_path: PathBuf) -> Result<PathBuf,
         if let Ok(debug_dir) = rigel_dir().map(|d| d.join("debug")) {
             if std::fs::create_dir_all(&debug_dir).is_ok() {
                 let _ = write_wav(
-                    &debug_dir.join(format!("enroll_{i}_raw.wav")),
+                    &debug_dir.join(format!("enroll_{debug_tag}{i}_raw.wav")),
                     &audio.samples,
                     audio.sample_rate,
                     audio.channels,
                 );
                 let _ = write_wav(
-                    &debug_dir.join(format!("enroll_{i}_trimmed.wav")),
+                    &debug_dir.join(format!("enroll_{debug_tag}{i}_trimmed.wav")),
                     &trimmed.samples,
                     audio.sample_rate,
                     audio.channels,
@@ -281,6 +284,9 @@ pub fn stopword_model_path() -> Result<PathBuf, String> {
 #[tauri::command]
 pub fn voice_enroll_stopword(app: AppHandle) -> Result<(), String> {
     let result = stopword_model_path().and_then(|p| enroll(&app, "stop", p));
+    if result.is_ok() {
+        super::stop_word_changed();
+    }
     let _ = app.emit(
         "voice://enroll-done",
         serde_json::json!({ "phrase": "stop", "ok": result.is_ok(), "error": result.as_ref().err() }),
@@ -299,6 +305,7 @@ pub fn voice_clear_stopword() -> Result<(), String> {
     if path.exists() {
         std::fs::remove_file(&path).map_err(|e| e.to_string())?;
     }
+    super::stop_word_changed();
     Ok(())
 }
 

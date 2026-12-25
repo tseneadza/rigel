@@ -446,6 +446,13 @@ export default function App() {
   }, []);
 
   function handleExchange(userMsg, res, source = "typed") {
+    // "Stop" has no reply to show or speak, so nothing else would take the
+    // orb off "thinking".
+    if (res.local === "stop") {
+      setTurns((prev) => [...prev, { role: "user", text: userMsg }]);
+      setOrbState("idle");
+      return;
+    }
     setTurns((prev) => [
       ...prev,
       { role: "user", text: userMsg },
@@ -457,7 +464,7 @@ export default function App() {
         cards: res.cards,
       },
     ]);
-    setOnline(true);
+    if (!res.local) setOnline(true); // a local answer says nothing about the sidecar
     if (res.toolbox?.state === "offline") {
       setToolboxStatus((st) => ({ ...(st || {}), state: "offline" }));
     }

@@ -1,11 +1,16 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const stopSpeaking = vi.fn(() => Promise.resolve());
 vi.mock("../voice.js", () => ({ stopSpeaking: (...a) => stopSpeaking(...a) }));
 
 import { runLocalRoute, timeReply, dateReply } from "../voiceRoutes.js";
 
-beforeEach(() => stopSpeaking.mockClear());
+// A fixed clock: comparing two reads of the real one fails across a minute.
+beforeEach(() => {
+  stopSpeaking.mockClear();
+  vi.useFakeTimers({ now: new Date(2026, 11, 25, 15, 5) });
+});
+afterEach(() => vi.useRealTimers());
 
 describe("stop route", () => {
   it.each(["stop", "Stop.", "Rigel, stop", "hey Rigel stop it", "wait", "be quiet", "that’s enough", "Stop talking!"])(

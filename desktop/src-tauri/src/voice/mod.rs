@@ -62,6 +62,18 @@ pub fn tts_blocks_listening() -> bool {
         .unwrap_or(false)
 }
 
+/// Set when the stop word is recorded or cleared, so a running listener loads
+/// the change without voice being switched off and on.
+static STOP_WORD_CHANGED: AtomicBool = AtomicBool::new(false);
+
+pub fn stop_word_changed() {
+    STOP_WORD_CHANGED.store(true, Ordering::SeqCst);
+}
+
+pub fn take_stop_word_changed() -> bool {
+    STOP_WORD_CHANGED.swap(false, Ordering::SeqCst)
+}
+
 /// "Record the next utterance without waiting for the wake word" — set by
 /// `voice_listen_once` (a ToolBox approval wants a spoken yes/no), consumed
 /// by the listener the next time it's listening and not muted by TTS, so
