@@ -719,6 +719,9 @@ body[data-minimized="true"] {
   margin: 6px 0;
 }
 .settings-hint.ok { color: #7fe0a8; }
+.takes-row { flex-wrap: wrap; gap: 8px; }
+.takes-row .settings-hint { margin: 0; }
+.takes-row .playing { color: #7fe0a8; border-color: #7fe0a8; }
 .settings-hint.warn { color: #f0c674; }
 
 .settings-mono {

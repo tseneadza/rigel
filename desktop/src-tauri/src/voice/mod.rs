@@ -37,7 +37,22 @@ static SPEECH_GATE: SpeechGate = SpeechGate {
     ended_at: Mutex::new(None),
 };
 
+/// True when what's playing is one of the user's own recordings.
+static PLAYING_TAKE: AtomicBool = AtomicBool::new(false);
+
+/// `tts_started`, for a recording: the listener must not act on the user's
+/// own "stop" coming back out of the speakers.
+pub fn take_started() {
+    PLAYING_TAKE.store(true, Ordering::SeqCst);
+    SPEECH_GATE.speaking.store(true, Ordering::SeqCst);
+}
+
+pub fn playing_take() -> bool {
+    PLAYING_TAKE.load(Ordering::SeqCst)
+}
+
 pub fn tts_started() {
+    PLAYING_TAKE.store(false, Ordering::SeqCst);
     SPEECH_GATE.speaking.store(true, Ordering::SeqCst);
 }
 

@@ -22,6 +22,8 @@ pub fn run() {
       voice::enroll::voice_enroll_stopword,
       voice::enroll::voice_stopword_status,
       voice::enroll::voice_clear_stopword,
+      voice::enroll::voice_take_count,
+      voice::tts::voice_play_take,
       voice::stt::voice_stt_model_status,
       voice::stt::voice_download_stt_model,
       voice::voice_set_enabled,

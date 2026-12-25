@@ -274,7 +274,7 @@ fn run(app: AppHandle, wakeword_path: PathBuf, stop_flag: Arc<AtomicBool>) -> Re
                     frame_buffer.clear();
                     // Stop word: the one thing listened for while Rigel talks.
                     // A hit cuts the reply and starts no recording.
-                    if let Some(sd) = stop_detector.as_mut() {
+                    if let Some(sd) = stop_detector.as_mut().filter(|_| !super::playing_take()) {
                         stop_frame_buffer.extend_from_slice(&chunk);
                         let mut heard: Option<RustpotterDetection> = None;
                         let frame_len = sd.get_samples_per_frame();

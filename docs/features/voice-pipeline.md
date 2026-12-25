@@ -154,6 +154,7 @@ await speak("Hello there", "Samantha");
   - [ ] Stop while Rigel is talking, typed: type "stop" during a reply. The speech stops at once and nothing more is spoken.
   - [ ] Stop word, spoken during a long reply: the speech stops, and nothing is recorded or sent.
   - [ ] Echo: with a stop word recorded, Rigel gets through several long replies without cutting itself off.
+  - [ ] Playback: record the stop word, then play each take. Each one is heard, its button lights up while it plays, and it neither wakes nor stops Rigel.
   - [ ] Fast routes: "what time is it" and "what's the date" answer at once with no model. A longer sentence that mentions the time still goes to the brain.
 
 ## Fast Routes (no model)
@@ -165,6 +166,9 @@ These turns never reach the sidecar, so they are not in the saved chat history.
 
 ## Stop Word
 Say it while Rigel is talking to cut the reply off. Record it in Settings > Voice (three takes, like the wake phrase); it is saved as `~/.rigel/stopword.rpw`. The listener checks for it only while Rigel speaks, and a hit starts no recording. With no stop word recorded, Rigel stays deaf while it talks.
+
+## Hearing Your Recordings
+Settings > Voice has a play button for each of the three takes behind the wake word and the stop word. The takes are saved as `~/.rigel/takes/{rigel,stop}/sample_N.wav`, trimmed as Rigel learned them, and never leave the Mac. Recording again replaces them; Clear deletes them and their debug copies. A word trained before this was added has no takes to play, and the dialog says so. The listener ignores the microphone while a take plays, including the stop word.
 
 ## Known Limitations
 - Wake word is speaker- and mic-specific: re-record if you switch mics

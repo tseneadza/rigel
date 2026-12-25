@@ -111,6 +111,20 @@ export async function clearStopword() {
   await invoke("voice_clear_stopword");
 }
 
+/** How many takes of a phrase ("rigel" or "stop") can be played back. */
+export async function getTakeCount(phrase) {
+  if (!isTauri()) return 0;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke("voice_take_count", { phrase });
+}
+
+/** Plays one take. `stopSpeaking()` stops it; voice://state goes "idle" when it ends. */
+export async function playTake(phrase, index) {
+  if (!isTauri()) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("voice_play_take", { phrase, index });
+}
+
 /** Subscribes to voice://enroll-progress events ({stage, index, total}). Returns an unlisten fn. */
 export async function onEnrollProgress(callback) {
   if (!isTauri()) return () => {};

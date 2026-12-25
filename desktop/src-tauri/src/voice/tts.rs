@@ -44,16 +44,35 @@ pub fn voice_speak(
     let voice = voice
         .filter(|v| !v.trim().is_empty())
         .unwrap_or_else(|| DEFAULT_VOICE.to_string());
-    let mut cmd = speak_command(&text, &voice, find_ffmpeg());
+    let cmd = speak_command(&text, &voice, find_ffmpeg());
 
     // Deafen the wake-word listener *before* audio starts coming out of the
     // speakers, not after.
     super::tts_started();
+    play(app, state, cmd)
+}
+
+/// Plays one of the takes recorded for the wake word ("rigel") or stop word
+/// ("stop"). `voice_stop_speaking` stops it, like any reply.
+#[tauri::command]
+pub fn voice_play_take(app: AppHandle, state: State<TtsState>, phrase: String, index: usize) -> Result<(), String> {
+    let path = super::enroll::take_path(&phrase, index)?
+        .ok_or_else(|| "That recording wasn't kept.".to_string())?;
+    stop_current(&state);
+    let mut cmd = Command::new("/usr/bin/afplay");
+    cmd.arg(path);
+    super::take_started();
+    play(app, state, cmd)
+}
+
+/// Starts the player and reports "speaking", then "idle" when it's done. The
+/// caller has already closed the speech gate.
+fn play(app: AppHandle, state: State<TtsState>, mut cmd: Command) -> Result<(), String> {
     let child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
             super::tts_finished();
-            return Err(format!("failed to start `say`: {e}"));
+            return Err(format!("Failed to start audio playback: {e}"));
         }
     };
 
