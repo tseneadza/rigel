@@ -50,7 +50,8 @@ def test_brain_down_still_detects_commands(monkeypatch):
     _claude_down(monkeypatch)
     out = brain.respond_with_tools("open Safari", LLM, {"enabled": True})
     assert out["commands"] == [{"action": "open_app", "args": {"target": "Safari"}}]
-    assert "usage limit" in out["reply"].lower()
+    # Opening and closing by name is matched in code (app_control_intents), so it needs no brain.
+    assert "Safari" in out["reply"]
 
 
 def test_unstructured_claude_error_is_not_double_labelled(monkeypatch):

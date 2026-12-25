@@ -185,6 +185,11 @@ def respond(text: str, llm_config: dict | None = None) -> tuple[str, list[dict]]
     if running_apps_reply is not None:
         return (running_apps_reply, [])
 
+    from sidecar import app_control_intents
+    control_commands, control_note = app_control_intents.commands_for(text)
+    if control_commands or control_note:
+        return ((control_note or app_control_intents.reply_for(control_commands)), control_commands)
+
     reply, commands = _respond_via_provider(text, llm_config)
     if not commands:
         menu_commands, note = _menu_action_commands(text)
@@ -325,6 +330,12 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
     if looked_up is not None:
         gods_eye.set_topic(False)
         return {**out, **looked_up}
+    # App-control phrases (type, press keys, click a button, scroll). Matched here too: this is the
+    # chat entry point, and it does not call respond(). Each command still needs approval.
+    from sidecar import app_control_intents
+    control_commands, control_note = app_control_intents.commands_for(text)
+    if control_commands or control_note:
+        return {**out, "reply": control_note or app_control_intents.reply_for(control_commands), "commands": control_commands}
 
     enabled = toolbox_config.get("enabled", True)
     supported = provider == "claude" or (
