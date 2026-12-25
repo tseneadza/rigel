@@ -40,6 +40,10 @@ Examples:
   the one-time macOS Accessibility permission grant, covered in the
   troubleshooting doc.
 
+## Working Workflow
+
+Working documents and their templates are in the Rigel Obsidian vault. See [WORKFLOW.md](WORKFLOW.md) for where each kind of document goes.
+
 ## Quick Navigation
 
 ### For New Contributors
