@@ -4,6 +4,69 @@ Read this first at the start of every Rigel session. Newest entry on top.
 
 ---
 
+## Rigel can use all of God's Eye View, and "show those on the globe" works (2026-12-24, in review)
+
+Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floating-windows` (PR #14). Tony approved mockup v2 (`gods-eye-view-floating-windows-v2.html`, in the vault's `Projects/rigel/Mockups/`): result cards beside the globe, for any result with a location.
+
+**Done**
+- `sidecar/gods_eye.py`: reads the globe's tool list live (`catalog()`), so all of its read-only tools are offered in place of a fixed five. On 2026-12-24 that was 32 usable tools (33 listed; `panel_request` is for the globe's own panel) and 39 layer ids. A tool that isn't read-only is not offered.
+- The last result that has a location is remembered in memory, from the globe or from ToolBox. New Chat clears it, and so does a sidecar restart.
+- "Show me those on the globe" works without the LLM (`brain._GODS_EYE_SHOW_LAST`). The globe opens on the area with the right layer on, the results are listed on a card, and aircraft no longer in the live feed are named.
+- `tool_brain.py`: `gods_eye_tools`, `gods_eye_call`, `gods_eye_show_last`, `gods_eye_open`. They work when ToolBox is off or down.
+- Desktop: `GlobeCard.jsx` (cards in chat); the globe window opens beside Rigel, remembers its position and moves when asked for a new view (`src-tauri/src/globe_link.rs`, limited to `http://localhost:4173` and the `gods-eye` window).
+- Fixed: errors from the bridge were read as successes. The installed `mcp` library names the field `is_error`; the code read `isError`.
+
+**Verified (cloud container)**
+- Whole flow through `/api/rigel/chat` against the real globe app and bridge, with a scripted model and three stubbed flights (OpenSky is blocked there): search, one flight dropped from the feed, "Can you show me those airlines on the God's Eye View globe?", then the same request with the globe unreachable.
+- The returned link moved the real globe page to Atlanta in headless Chromium. The cards were checked in Rigel's real UI in the browser.
+- Desktop vitest 138 passed; `vite build` passes. Sidecar: 62 failed, 388 passed. All 62 fail with `ModuleNotFoundError: toolbox_approvals` (it lives in the ToolBox repo), and they failed the same way before this work.
+- Rust: `globe_link.rs` compiles and its tests pass in a cut-down crate without the voice code.
+
+**Fixed after the first run on the Mac (2026-12-24)**
+- "What's flying over Atlanta" returned 0 aircraft. The name was found correctly, but the globe searches inside a place's boundary, and Atlanta's city limits reach about 20 km and leave out its airport. `gods_eye.call_tool` now searches aircraft and ships within at least 80 km of a small place given by name, and the summary says so. Larger places, coordinates and boxes are unchanged.
+- "Show me those on the globe" with nothing to show now answers directly instead of going to the model. An empty search also replaces the result before it, so "those" can't mean older results.
+- A model that asks to open "God's Eye View" with `open_app` now opens the globe window, with no approval card.
+- Live check of the cause on the Mac's globe: "Atlanta" gave 1 aircraft at the same moment that 80 km around it gave 7. The fix itself is tested with stand-in data and still needs a rerun on the Mac.
+
+**Common globe requests now work without the model (2026-12-24)**
+- Why: on the Mac, llama3.1:8b answered "what's flying over Atlanta" 0 of 5 times and qwen3.5:9b 1 of 5.
+- `sidecar/globe_intents.py` recognizes flights, ships, satellites, hazards, layers, moving to a place and more. Phrases, limits and what still needs the model: `docs/features/gods-eye-view.md`. Only the sidecar changed; the desktop app needs no rebuild.
+- Checked: nine requests in a row through `/api/rigel/chat` and the real bridge with the model blocked, 0.2 to 1 s each (stand-in flights and place lookup). Every call matches the globe's own input schemas.
+- On the Mac's globe, ships and traffic fail and active fires and air quality ask for a key.
+- Second Mac test: these worked through chat in about 0.4 to 2.5 s. Fixed after it: "track CAL5345" (any listed callsign now works). The ISS time was right: the globe gave 13:30:16 UTC, which is 8:30 AM Eastern.
+
+**Fifth fix (2026-12-25): "Through voice command it is not opening GEV"**
+- Found in the code: "Open GEV", "God's I view" and "open the God's Eye View globe" matched nothing and went to the local model. Those names and likely mishearings now open it (`brain._GLOBE_SAID`).
+- A globe window that fails to open now says so in the chat; before, the error only reached the hidden console.
+- `Rigel.log` now records the globe window loading, moving or failing ("globe window ...").
+- On the Mac, most of Tony's requests went to the installed `/Applications/Rigel.app`, not this branch. Quit it before testing here, or both listen.
+- Checked on Linux with a cut-down app (Rigel's own window code, permissions and the real globe): the window opens on the bare view and the app keeps running.
+- **Not confirmed on the Mac:** that the window opens on this branch. The branch's app had stopped at some point after its only request, reason unknown.
+
+**Fourth fix (2026-12-25): what Tony found on the first real try**
+- **Two voices.** Rigel's window now opens the globe's own bare view (`?embed=1`, set in `godsEyeWindow.js`), which hides the globe's voice button, panels and HUD. God's Eye View itself is unchanged. What spoke during Tony's test isn't proven: the globe's log had nothing for that day. If a second voice is still heard, look outside this window.
+- **Too busy.** Same change. Pressing V inside the globe window brings its controls back until it reloads; the voice button stays hidden. The "Data attribution" link always stays.
+- **ToolBox.** "You show me their positions." went to llama3.1:8b, which looked for the globe's tools in ToolBox and then claimed to be waiting for an approval; `approvals.log` shows none was opened. Now: follow-ups like that, and "I want to see / put / open the globe and show me ... over <place>", are matched in code; a request only about the globe gives the model no ToolBox; a globe tool called through ToolBox runs directly; and an invented "waiting for approval" is replaced.
+- Checked here: the bare view on the real globe app in headless Chromium (one attribution link left, a new link moves it without a reload), sidecar and desktop tests. Not yet run on the Mac.
+
+**Third fix (2026-12-25): "near" a small place**
+- "Quakes near Tokyo" said 0 while there was a 4.8 about 40 km away: the globe returns Tokyo as a single point. Searches by place name now reach at least 300 km for quakes, 1,000 km for storms and 80 km for aircraft, ships and fires (`gods_eye.MIN_RADIUS_KM`), and Rigel says how far it looked. Checked: searching 300 km around Tokyo by coordinates found that quake on the Mac's globe. Rerun on the Mac at 178d022: "quakes near Tokyo" now finds it.
+
+**Reported from the Mac by the thread running it there (sidecar at 178d022, app build at 92c908e)**
+- Full sidecar suite: 404 passed, 0 failed, including the 62 that can't run in the cloud.
+- `tauri dev` finished building this branch. That it includes `globe_link.rs` is inferred from `lib.rs` and the file times.
+- Requests through chat got the right replies and open-globe commands. Nobody has confirmed what the window showed.
+
+**Not verified**
+1. Tony seeing the globe window open beside Rigel, move, and the cards look right.
+2. A real model choosing the globe tools. Local models mostly failed, and Claude is at its usage limit until 2027-01-01.
+
+**Limits:** ToolBox results over 8,000 characters are cut before they reach this code, so they can't be shown afterwards. The globe has no tool for filtering by airline, weather replay or camera tours.
+
+**Next:** Tony decides whether to add markers on the globe as well as cards; `gods_eye.view_for` is the place to add them (the globe takes up to 24). Merge PR #14 first, then this one.
+
+---
+
 ## God's Eye View floating windows: slice 1 (2026-12-22, in progress)
 
 **Latest (2026-12-22, about 02:30): Rigel can use God's Eye View on its own.** Committed to the feature branch for a draft PR; do not merge until the two NOT VERIFIED items below are checked.

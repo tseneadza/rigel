@@ -1,3 +1,4 @@
+mod globe_link;
 mod toolbox_link;
 mod voice;
 
@@ -22,7 +23,10 @@ pub fn run() {
       voice::voice_cancel_listen_once,
       voice::voice_set_wake_word_muted,
       toolbox_link::toolbox_open,
+      globe_link::globe_navigate,
+      globe_link::globe_window_failed,
     ])
+    .on_page_load(globe_link::log_page_load)
     .setup(|app| {
       // Logging is on in release builds too: the voice pipeline can only be
       // diagnosed from what it logs (wake-word scores, recording levels,

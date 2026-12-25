@@ -1272,3 +1272,25 @@ body[data-minimized="true"] {
 .tb-scene-sub { display: block; font-size: 11px; opacity: 0.7; }
 .tb-scene-err { display: block; font-size: 11px; color: #f87171; }
 .tb-scene-label--bad .tb-scene-title { color: #f87171; }
+
+/* God's Eye View result card (GlobeCard) */
+.gods-eye-card {
+  margin: 6px 0 0;
+  padding: 8px 12px;
+  max-width: 420px;
+  border: 1px solid rgba(var(--ice), 0.25);
+  border-radius: 10px;
+  background: rgba(var(--ice), 0.05);
+  font-size: 13px;
+}
+.gods-eye-top { display: flex; align-items: baseline; gap: 10px; }
+.gods-eye-card h3 { margin: 0; font-size: 13px; font-weight: 600; color: rgb(var(--ice)); }
+.gods-eye-card--offline,
+.gods-eye-card--error { border-color: rgba(255, 110, 110, 0.45); }
+.gods-eye-headline { font-size: 14px; font-weight: 600; }
+.gods-eye-groups { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.gods-eye-rows { list-style: none; margin: 4px 0; padding: 0; max-height: 84px; overflow-y: auto; }
+.gods-eye-rows li { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+.gods-eye-card img { display: block; max-width: 100%; margin: 6px 0; border-radius: 6px; }
+.gods-eye-meta { font-size: 11px; opacity: 0.7; }
+.gods-eye-missing { margin: 4px 0; color: rgb(255, 190, 110); }

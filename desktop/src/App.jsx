@@ -454,6 +454,7 @@ export default function App() {
         text: res.reply,
         tool_steps: res.tool_steps,
         toolbox_offline: res.toolbox?.state === "offline",
+        cards: res.cards,
       },
     ]);
     setOnline(true);
@@ -465,8 +466,12 @@ export default function App() {
       setPendingCommands((prev) => [...prev, ...pending]);
     }
     // "open God's Eye View" from the brain or voice: open the globe window here.
-    if ((res.commands || []).some((c) => c.action === "open_globe" && c.status === "done")) {
-      openGlobeWindow().catch(() => {});
+    const globe = (res.commands || []).find((c) => c.action === "open_globe" && c.status === "done");
+    if (globe) {
+      openGlobeWindow(globe.args?.url).catch((err) => {
+        console.error("Couldn't open the globe window:", err);
+        setTurns((prev) => [...prev, { role: "rigel", text: `⚠ The globe window didn't open: ${err?.message || err}` }]);
+      });
     }
     const shouldSpeak = source === "voice" || voiceConfigRef.current.speak_typed_replies;
     if (shouldSpeak) {

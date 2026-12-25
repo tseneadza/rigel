@@ -62,7 +62,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from sidecar import approval_channel, approvals, brain, db, executor, llm_providers, toolbox_client
+from sidecar import approval_channel, approvals, brain, db, executor, gods_eye, llm_providers, toolbox_client
 from sidecar.handlers import menu_actions, registry
 
 RIGEL_PORT = int(os.getenv("RIGEL_PORT", "5140"))
@@ -71,6 +71,7 @@ RIGEL_PORT = int(os.getenv("RIGEL_PORT", "5140"))
 async def _lifespan(_app: FastAPI):
     """Hold ToolBox's approval channel open for as long as the sidecar runs."""
     _start_approval_channel()
+    gods_eye.warm()
     try:
         yield
     finally:
@@ -208,9 +209,9 @@ def chat(body: ChatIn) -> dict:
     for cmd in commands:
         if cmd["action"] == "open_globe":
             # Opens the desktop's God's Eye View window. Nothing runs on the OS side.
-            logged.append({"id": db.log_command(action="open_globe", args={}, status="done",
+            logged.append({"id": db.log_command(action="open_globe", args=cmd["args"], status="done",
                                                  detail="Opened God's Eye View.", turn_id=user_turn_id),
-                           "action": "open_globe", "args": {}, "status": "done",
+                           "action": "open_globe", "args": cmd["args"], "status": "done",
                            "detail": "Opened God's Eye View."})
             continue
         try:
@@ -256,6 +257,7 @@ def chat(body: ChatIn) -> dict:
         "commands": logged,
         "tool_steps": result["tool_steps"],
         "toolbox": result["toolbox"],
+        "cards": result["cards"],
     }
 
 
@@ -333,8 +335,6 @@ class GodsEyeCall(BaseModel):
 
 @app.get("/api/rigel/gods-eye/health")
 def gods_eye_health() -> dict:
-    from sidecar import gods_eye
-
     up, detail = gods_eye.health()
     return {"up": up, "detail": detail, "restart": gods_eye.RESTART_COMMAND, "url": gods_eye.api_base()}
 
@@ -342,10 +342,11 @@ def gods_eye_health() -> dict:
 @app.post("/api/rigel/gods-eye/call")
 def gods_eye_call(body: GodsEyeCall) -> dict:
     """Run one God's Eye View tool directly (no ToolBox) and return its generic card."""
-    from sidecar import gods_eye
-
     if not body.tool.strip():
         raise HTTPException(status_code=400, detail="tool is required")
+    offered = gods_eye.catalog()
+    if offered and body.tool not in offered:
+        raise HTTPException(status_code=400, detail=f"{body.tool!r} is not one of God's Eye View's tools")
     response = gods_eye.call_tool(body.tool, body.arguments)
     return {"card": gods_eye.to_card(response)}
 
@@ -509,6 +510,7 @@ def list_conversations() -> dict:
 @app.post("/api/rigel/conversations/new")
 def new_conversation() -> dict:
     """New Chat (FR-15/FR-17). Older transcripts stay in history; nothing is deleted."""
+    gods_eye.forget()
     return {"ok": True, "id": db.start_new_conversation()}
 
 
