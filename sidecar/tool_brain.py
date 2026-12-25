@@ -30,7 +30,7 @@ from dataclasses import asdict, dataclass
 
 import anthropic
 
-from sidecar import llm_providers, toolbox_client
+from sidecar import gods_eye, llm_providers, toolbox_client
 from sidecar.toolbox_client import ToolBoxUnavailable
 
 logger = logging.getLogger(__name__)
@@ -54,6 +54,13 @@ TOOLBOX_SYSTEM = (
     "isn't one it's allowed to touch; never suggest widening allowed folders or other safety settings. "
     "When you're done, call respond. Replies may be spoken aloud: keep them short and natural, no "
     "markdown, no raw JSON."
+)
+
+GODS_EYE_SYSTEM = (
+    " You also have God's Eye View, a live globe app on this Mac. Use gods_eye_call for live earthquakes, "
+    "aircraft, satellites, cyclones or an overview of a place, and gods_eye_open to open its globe window "
+    "when the user asks to see it. Call these directly, never through toolbox_need or toolbox_call. "
+    "Check that the place in the result is the one the user meant; if not, call again with lat and lon."
 )
 
 _HOME = Path.home()
@@ -130,6 +137,29 @@ CALL_TOOL = {
         "required": ["tool"],
     },
 }
+# Read-only tools only, with the argument shapes the bridge publishes.
+GODS_EYE_TOOLS = ("get_earthquakes", "aircraft_in_area", "satellites_overhead", "get_cyclones", "situation_brief")
+GODS_EYE_RESULT_CHARS = 6000
+GODS_EYE_CALL_TOOL = {
+    "name": "gods_eye_call",
+    "description": "Get live data from God's Eye View. `arguments` takes `area`: {\"place\": name} or "
+                   "{\"lat\", \"lon\", \"radius_km\"}. satellites_overhead takes `location` ({\"place\"} or "
+                   "{\"lat\", \"lon\"}) instead. All but situation_brief and get_cyclones accept `limit`.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "tool": {"type": "string", "enum": list(GODS_EYE_TOOLS)},
+            "arguments": {"type": "object"},
+        },
+        "required": ["tool", "arguments"],
+    },
+}
+GODS_EYE_OPEN_TOOL = {
+    "name": "gods_eye_open",
+    "description": "Open the God's Eye View globe window on the user's screen.",
+    "input_schema": {"type": "object", "properties": {}},
+}
+
 NUDGE = ("You haven't run any tool yet, so nothing has happened. If one of the tools toolbox_need returned "
          "fits the request, call toolbox_call now with its exact name and arguments. Otherwise call respond "
          "and say you couldn't do it.")
@@ -167,6 +197,7 @@ class _Runner:
         # 2026-11-15) skip need and invent names like "system health".
         self.known: set[str] = set()
         self.nudged = False
+        self.open_globe = False
 
     def needs_nudge(self) -> bool:
         return bool(self.known) and not self.nudged and not any(s.kind == "call" for s in self.steps)
@@ -182,8 +213,35 @@ class _Runner:
         ))
         return text, is_error
 
+    def _gods_eye(self, args: dict, started: float) -> tuple[str, bool]:
+        tool = str(args.get("tool") or "")
+        arguments = _call_arguments(args)
+        if tool not in GODS_EYE_TOOLS:
+            return f"{tool!r} is not available. Use one of: {', '.join(GODS_EYE_TOOLS)}.", True
+        response = gods_eye.call_tool(tool, arguments)
+        ok = response["ok"]
+        if ok:
+            body = json.dumps(response["data"], ensure_ascii=False)
+            if len(body) > GODS_EYE_RESULT_CHARS:
+                body = body[:GODS_EYE_RESULT_CHARS] + " ...[cut short]"
+            text = f"{response.get('summary') or ''}\n{body}".strip()
+        else:
+            text = response["error"] or "failed"
+        self.steps.append(ToolStep(
+            kind="call", tool=f"gods-eye-view.{tool}", arguments=arguments,
+            status="ok" if ok else "error",
+            ms=round((time.monotonic() - started) * 1000), detail="" if ok else text[:160],
+        ))
+        return text, not ok
+
     def run(self, name: str, args: dict) -> tuple[str, bool]:
         started = time.monotonic()
+        if name == "gods_eye_call":
+            return self._gods_eye(args, started)
+        if name == "gods_eye_open":
+            self.open_globe = True
+            self.steps.append(ToolStep(kind="call", tool="gods-eye-view.open", arguments={}, status="ok", ms=0))
+            return "The globe window will open when you reply.", False
         if name == "toolbox_need":
             return self._need(str(args.get("intent") or ""), int(args.get("limit") or 8), started)
         if name == "toolbox_call":
@@ -287,7 +345,7 @@ def _call_arguments(args: dict) -> dict:
 def _text_tool_call(content: str) -> tuple[str, dict] | None:
     """A tool call the model wrote as text instead of making it — llama3.1
     sometimes replies with '{"name": "toolbox_call", "parameters": {...}}'.
-    Only our own three tool names are accepted."""
+    Only our own tool names are accepted."""
     start = content.find("{")
     if start < 0:
         return None
@@ -299,7 +357,7 @@ def _text_tool_call(content: str) -> tuple[str, dict] | None:
         return None
     name = data.get("name") or (data.get("function") or {}).get("name")
     params = data.get("parameters", data.get("arguments", {}))
-    if name in ("toolbox_need", "toolbox_call", "respond") and isinstance(params, dict):
+    if name in ("toolbox_need", "toolbox_call", "gods_eye_call", "gods_eye_open", "respond") and isinstance(params, dict):
         return name, params
     return None
 
@@ -326,10 +384,10 @@ def _claude_loop(text: str, model: str, runner: _Runner, max_steps: int,
         raise llm_providers.LLMError(f"unknown Claude model: {model!r}")
     client = llm_providers.anthropic_client()
     messages: list[dict] = llm_providers.with_history(history, text)
-    system = llm_providers.SYSTEM_PROMPT + TOOLBOX_SYSTEM + places_note()
+    system = llm_providers.SYSTEM_PROMPT + TOOLBOX_SYSTEM + GODS_EYE_SYSTEM + places_note()
     used = 0
     for _ in range(max_steps + 2):
-        tools = [NEED_TOOL, CALL_TOOL, RESPOND_TOOL] if used < max_steps else [RESPOND_TOOL]
+        tools = [NEED_TOOL, CALL_TOOL, GODS_EYE_CALL_TOOL, GODS_EYE_OPEN_TOOL, RESPOND_TOOL] if used < max_steps else [RESPOND_TOOL]
         choice = {"type": "any"} if used < max_steps else {"type": "tool", "name": "respond"}
         try:
             response = client.messages.create(
@@ -384,14 +442,14 @@ def ollama_supports_tools(model: str, host: str) -> bool:
 
 def _ollama_loop(text: str, model: str, host: str, runner: _Runner, max_steps: int,
                  history: list[dict] | None = None) -> tuple[str, list[dict]]:
-    system = llm_providers.SYSTEM_PROMPT + TOOLBOX_SYSTEM + places_note() + (
+    system = llm_providers.SYSTEM_PROMPT + TOOLBOX_SYSTEM + GODS_EYE_SYSTEM + places_note() + (
         " To answer, call respond with reply and commands (args_json is a JSON-encoded string)."
     )
     messages: list[dict] = [{"role": "system", "content": system},
                             *llm_providers.with_history(history, text)]
     used = 0
     for _ in range(max_steps + 2):
-        tools = [NEED_TOOL, CALL_TOOL, RESPOND_TOOL] if used < max_steps else [RESPOND_TOOL]
+        tools = [NEED_TOOL, CALL_TOOL, GODS_EYE_CALL_TOOL, GODS_EYE_OPEN_TOOL, RESPOND_TOOL] if used < max_steps else [RESPOND_TOOL]
         body = {"model": model, "stream": False, "messages": messages, "tools": [_ollama_tool(t) for t in tools]}
         try:
             result = llm_providers._ollama_request(host, "/api/chat", body, timeout=60.0)
@@ -459,10 +517,13 @@ def respond(text: str, llm_config: dict, toolbox_config: dict,
     except ToolBoxUnavailable as e:
         e.steps = runner.steps  # type: ignore[attr-defined]
         raise
-    return _sanitize_reply(reply, commands, runner.steps), commands, runner.steps
+    reply = _sanitize_reply(reply, commands, runner.steps)
+    if runner.open_globe:
+        commands = [*commands, {"action": "open_globe", "args": {}}]
+    return reply, commands, runner.steps
 
 
-_LEAK = re.compile(r"(?:\b(?:respond|toolbox_call|toolbox_need)\s*\(|\{\s*\"(?:name|tool|reply|commands)\"\s*:)")
+_LEAK = re.compile(r"(?:\b(?:respond|toolbox_call|toolbox_need|gods_eye_call|gods_eye_open)\s*\(|\{\s*\"(?:name|tool|reply|commands)\"\s*:)")
 _CLAIMED_OUTCOME = re.compile(
     r"\b(?:wasn't|was not|isn't|is not|weren't)\s+(?:approved|declined|deleted|removed|run|done)\b|"
     r"\b(?:was|has been|have been|got)\s+(?:approved|declined|deleted|removed)\b|\bnot approved\b", re.I)

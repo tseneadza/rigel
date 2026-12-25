@@ -21,6 +21,9 @@ export const approveCommand = (id) =>
   req(`/api/rigel/commands/${id}/approve`, { method: "POST" });
 export const rejectCommand = (id) =>
   req(`/api/rigel/commands/${id}/reject`, { method: "POST" });
+export const getGodsEyeHealth = () => req("/api/rigel/gods-eye/health");
+export const callGodsEye = (tool, args = {}) =>
+  req("/api/rigel/gods-eye/call", { method: "POST", body: JSON.stringify({ tool, arguments: args }) });
 export const getOrbConfig = () => req("/api/rigel/settings/orb-config");
 export const saveOrbConfig = (config) =>
   req("/api/rigel/settings/orb-config", {
