@@ -46,11 +46,13 @@ HEALTH_TIMEOUT_S = 3.0
 SOURCE_NAME = "God's Eye View"
 RESTART_COMMAND = "launchctl kickstart -k gui/$(id -u)/com.fritz.gods-eye-view"
 SHOW_TOOL = "show_in_gods_eye_view"
-# A place name means its boundary to the globe. Atlanta's city limits reach
-# about 20 km and leave out its airport, so "flying over Atlanta" found nothing
-# (seen live 2026-12-24). Moving traffic is looked for at least this far out.
-AREA_TRAFFIC_TOOLS = ("aircraft_in_area", "vessels_in_area")
-MIN_TRAFFIC_RADIUS_KM = 80
+# A place name means its boundary to the globe, which is too small for "near".
+# Atlanta's city limits leave out its airport, so "flying over Atlanta" found
+# nothing; Tokyo comes back as a point, so a 4.8 quake 40 km away was missed
+# (both seen live, 2026-12-24). These look at least this far out, in km.
+MIN_RADIUS_KM = {"aircraft_in_area": 80, "vessels_in_area": 80, "get_active_fires": 80, "get_fire_perimeters": 80,
+                 "get_earthquakes": 300, "get_cyclones": 1000}
+POINT_RADIUS_KM, AROUND_POINT_KM = 2, 15   # any other lookup around a place that is only a point
 GROUND_PER_ALTITUDE = 0.55  # the globe's camera height for an area: radius / 0.55 (its src/tools/views.js)
 MAX_CARD_ROWS = 25          # the bridge's own default row limit
 MAX_REMEMBERED_ROWS = 200   # the bridge's own maximum
@@ -207,24 +209,31 @@ def warm() -> None:
     threading.Thread(target=catalog, name="rigel-gods-eye", daemon=True).start()
 
 
+def _miles(km: float) -> int:
+    miles = km / 1.609
+    return int(round(miles, -1)) if miles >= 20 else round(miles)
+
+
 def _wider_area(tool: str, arguments: dict[str, Any], data: Any) -> dict[str, Any] | None:
-    """The area to search again when traffic was looked for by place name and
-    the place is small. None when the first answer already covers enough."""
+    """The area to search again when a lookup by place name covered too little
+    (see ``MIN_RADIUS_KM``). None when the first answer already covers enough."""
     area = arguments.get("area")
-    if tool not in AREA_TRAFFIC_TOOLS or not isinstance(area, dict) or not area.get("place"):
+    if tool == SHOW_TOOL or not isinstance(area, dict) or not area.get("place"):
         return None
     view = data.get("view") if isinstance(data, dict) else None
     camera = view.get("camera") if isinstance(view, dict) else None
     center = _point(camera)
     altitude = _number(camera, ("altitude_m",), math.inf) if center else None
-    if altitude is None or altitude * GROUND_PER_ALTITUDE / 1000 >= MIN_TRAFFIC_RADIUS_KM:
+    if altitude is None:
         return None
-    return {"lat": center[0], "lon": center[1], "radius_km": MIN_TRAFFIC_RADIUS_KM}
+    covered = altitude * GROUND_PER_ALTITUDE / 1000
+    wanted = MIN_RADIUS_KM.get(tool, AROUND_POINT_KM if covered < POINT_RADIUS_KM else 0)
+    return {"lat": center[0], "lon": center[1], "radius_km": wanted} if covered < wanted else None
 
 
 def call_tool(tool: str, arguments: dict[str, Any] | None = None, base: str | None = None) -> dict[str, Any]:
-    """Run one bridge tool (see ``_call_bridge``). Aircraft and ships asked for
-    by the name of a small place are looked for around it, not only inside its
+    """Run one bridge tool (see ``_call_bridge``). Things asked for by
+    the name of a small place are looked for around it, not only inside its
     boundary; the summary then says how far out."""
     global _VIEW
     arguments = arguments or {}
@@ -237,8 +246,9 @@ def call_tool(tool: str, arguments: dict[str, Any] | None = None, base: str | No
     wider = _call_bridge(tool, {**arguments, "area": area}, base)
     if not wider["ok"]:
         return response
-    around = f"Searched within {MIN_TRAFFIC_RADIUS_KM} km (50 miles) of {arguments['area']['place']}."
-    return {**wider, "within_miles": 50, "summary": f"{around} {wider.get('summary') or ''}".strip()}
+    miles = _miles(area["radius_km"])
+    around = f"Searched within {area['radius_km']} km ({miles} miles) of {arguments['area']['place']}."
+    return {**wider, "within_miles": miles, "summary": f"{around} {wider.get('summary') or ''}".strip()}
 
 
 def _call_bridge(tool: str, arguments: dict[str, Any], base: str | None = None) -> dict[str, Any]:

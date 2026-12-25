@@ -33,6 +33,11 @@ result there, or say "show me those on the globe" afterwards.
 - Drawing pins, arrows or routes, cockpit view, street-level photos, and camera heading or tilt.
 - Questions with two parts, a time other than now, or "near me".
 
+## How far "near" reaches
+
+A place name means its own boundary to the globe, so Rigel searches at least this far around it, and says so: quakes 190 miles,
+storms 620 miles, aircraft, ships and fires 50 miles. Bigger places, such as a state or country, are searched as they are.
+
 ## Limits
 
 - Layer, zoom and look commands start from the view Rigel last opened. If the globe was moved by hand, they jump back there.

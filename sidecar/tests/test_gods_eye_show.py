@@ -196,7 +196,9 @@ def test_aircraft_over_a_city_are_looked_for_around_it(bridge):
 
 @pytest.mark.parametrize("tool, area, altitude", [
     ("aircraft_in_area", {"place": "Taiwan"}, 700_000),        # already bigger than 80 km
-    ("get_earthquakes", {"place": "Atlanta"}, 38048),          # not traffic
+    ("get_earthquakes", {"place": "California"}, 1_100_000),
+    ("find_infrastructure", {"place": "Atlanta"}, 38048),      # a city's own limits are fine for these
+    (gods_eye.SHOW_TOOL, {"place": "Tokyo"}, 500),             # moving the globe, not a search
     ("aircraft_in_area", {"lat": 33.6, "lon": -84.4, "radius_km": 5}, 38048),   # the size was given
 ])
 def test_other_searches_keep_their_area(bridge, tool, area, altitude):
@@ -204,6 +206,17 @@ def test_other_searches_keep_their_area(bridge, tool, area, altitude):
     state["altitude_m"] = altitude
     gods_eye.call_tool(tool, {"area": area})
     assert calls == [{"area": area}]
+
+
+@pytest.mark.parametrize("tool, altitude, radius, miles", [
+    ("get_earthquakes", 500, 300, 190),      # Tokyo is a point: a 4.8 quake 40 km away was reported as none
+    ("get_active_fires", 38048, 80, 50), ("get_cyclones", 38048, 1000, 620), ("find_infrastructure", 500, 15, 9)])
+def test_near_a_small_place_reaches_beyond_it(bridge, tool, altitude, radius, miles):
+    calls, state = bridge
+    state["altitude_m"] = altitude
+    found = gods_eye.call_tool(tool, {"area": {"place": "Tokyo"}})
+    assert calls[1]["area"]["radius_km"] == radius
+    assert f"({miles} miles) of Tokyo" in found["summary"] and found["within_miles"] == miles
 
 
 def test_first_answer_stands_when_the_wider_search_fails(bridge):

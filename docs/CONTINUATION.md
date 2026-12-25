@@ -19,7 +19,7 @@ Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floatin
 **Verified (cloud container)**
 - Whole flow through `/api/rigel/chat` against the real globe app and bridge, with a scripted model and three stubbed flights (OpenSky is blocked there): search, one flight dropped from the feed, "Can you show me those airlines on the God's Eye View globe?", then the same request with the globe unreachable.
 - The returned link moved the real globe page to Atlanta in headless Chromium. The cards were checked in Rigel's real UI in the browser.
-- Desktop vitest 138 passed; `vite build` passes. Sidecar: 336 passed, 62 failed. All 62 fail with `ModuleNotFoundError: toolbox_approvals` (it lives in the ToolBox repo), and they failed the same way before this work.
+- Desktop vitest 138 passed; `vite build` passes. Sidecar: 342 passed, 62 failed. All 62 fail with `ModuleNotFoundError: toolbox_approvals` (it lives in the ToolBox repo), and they failed the same way before this work.
 - Rust: `globe_link.rs` compiles and its tests pass in a cut-down crate without the voice code.
 
 **Fixed after the first run on the Mac (2026-12-24)**
@@ -35,10 +35,18 @@ Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floatin
 - On the Mac's globe, ships and traffic fail and active fires and air quality ask for a key.
 - Second Mac test: these worked through chat in about 0.4 to 2.5 s. Fixed after it: "track CAL5345" (any listed callsign now works). The ISS time was right: the globe gave 13:30:16 UTC, which is 8:30 AM Eastern.
 
-**Not verified: check on the Mac**
-1. `cargo check` on the full app (the `ort` binaries could not be downloaded in the container), and the 62 tests above.
-2. In the app: ask what is flying over Atlanta, then "show me those on the globe". The globe window should open beside Rigel and move there. Ask about another place and check that the same window moves.
-3. A real model choosing the tools (Claude is at its usage limit until 2027-01-01).
+**Third fix (2026-12-25): "near" a small place**
+- "Quakes near Tokyo" said 0 while there was a 4.8 about 40 km away: the globe returns Tokyo as a single point. Searches by place name now reach at least 300 km for quakes, 1,000 km for storms and 80 km for aircraft, ships and fires (`gods_eye.MIN_RADIUS_KM`), and Rigel says how far it looked. Checked: searching 300 km around Tokyo by coordinates found that quake on the Mac's globe. The changed code itself has not run on the Mac.
+
+**Reported from the Mac by the thread running it there (commit 92c908e, before the third fix)**
+- Full sidecar suite: 398 passed, 0 failed, including the 62 that can't run in the cloud.
+- `tauri dev` finished building this branch. That it includes `globe_link.rs` is inferred from `lib.rs` and the file times.
+- Requests through chat got the right replies and open-globe commands. Nobody has confirmed what the window showed.
+
+**Not verified**
+1. Tony seeing the globe window open beside Rigel, move, and the cards look right.
+2. The third fix, on the Mac.
+3. A real model choosing the globe tools. Local models mostly failed, and Claude is at its usage limit until 2027-01-01.
 
 **Limits:** ToolBox results over 8,000 characters are cut before they reach this code, so they can't be shown afterwards. The globe has no tool for filtering by airline, weather replay or camera tours.
 

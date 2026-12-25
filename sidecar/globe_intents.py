@@ -298,7 +298,8 @@ def _quakes_reply(place: str, response: dict[str, Any]) -> str:
     card = gods_eye.to_card(response)
     note = " The list is truncated." if card["status"] == "truncated" else ""
     strongest = f" Strongest: {card['detail']}." if card.get("detail") else ""
-    return f"Quakes near {place}, last 24 hours: {card['headline']}.{strongest}{note}"
+    near = f"within {response['within_miles']} miles of" if response.get("within_miles") else "near"
+    return f"Quakes {near} {place}, last 24 hours: {card['headline']}.{strongest}{note}"
 
 
 def _satellites_reply(kind: str, place: str, response: dict[str, Any]) -> str:
