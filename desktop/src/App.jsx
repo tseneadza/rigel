@@ -468,7 +468,7 @@ export default function App() {
     // "open God's Eye View" from the brain or voice: open the globe window here.
     const globe = (res.commands || []).find((c) => c.action === "open_globe" && c.status === "done");
     if (globe) {
-      openGlobeWindow(globe.args?.url).catch((err) => {
+      openGlobeWindow(globe.args?.url, globe.args?.view).catch((err) => {
         console.error("Couldn't open the globe window:", err);
         setTurns((prev) => [...prev, { role: "rigel", text: `⚠ The globe window didn't open: ${err?.message || err}` }]);
       });

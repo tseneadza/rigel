@@ -24,6 +24,7 @@ pub fn run() {
       voice::voice_set_wake_word_muted,
       toolbox_link::toolbox_open,
       globe_link::globe_navigate,
+      globe_link::globe_show_view,
       globe_link::globe_window_failed,
     ])
     .on_page_load(globe_link::log_page_load)
