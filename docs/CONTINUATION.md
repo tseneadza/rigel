@@ -36,17 +36,16 @@ Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floatin
 - Second Mac test: these worked through chat in about 0.4 to 2.5 s. Fixed after it: "track CAL5345" (any listed callsign now works). The ISS time was right: the globe gave 13:30:16 UTC, which is 8:30 AM Eastern.
 
 **Third fix (2026-12-25): "near" a small place**
-- "Quakes near Tokyo" said 0 while there was a 4.8 about 40 km away: the globe returns Tokyo as a single point. Searches by place name now reach at least 300 km for quakes, 1,000 km for storms and 80 km for aircraft, ships and fires (`gods_eye.MIN_RADIUS_KM`), and Rigel says how far it looked. Checked: searching 300 km around Tokyo by coordinates found that quake on the Mac's globe. The changed code itself has not run on the Mac.
+- "Quakes near Tokyo" said 0 while there was a 4.8 about 40 km away: the globe returns Tokyo as a single point. Searches by place name now reach at least 300 km for quakes, 1,000 km for storms and 80 km for aircraft, ships and fires (`gods_eye.MIN_RADIUS_KM`), and Rigel says how far it looked. Checked: searching 300 km around Tokyo by coordinates found that quake on the Mac's globe. Rerun on the Mac at 178d022: "quakes near Tokyo" now finds it.
 
-**Reported from the Mac by the thread running it there (commit 92c908e, before the third fix)**
-- Full sidecar suite: 398 passed, 0 failed, including the 62 that can't run in the cloud.
+**Reported from the Mac by the thread running it there (sidecar at 178d022, app build at 92c908e)**
+- Full sidecar suite: 404 passed, 0 failed, including the 62 that can't run in the cloud.
 - `tauri dev` finished building this branch. That it includes `globe_link.rs` is inferred from `lib.rs` and the file times.
 - Requests through chat got the right replies and open-globe commands. Nobody has confirmed what the window showed.
 
 **Not verified**
 1. Tony seeing the globe window open beside Rigel, move, and the cards look right.
-2. The third fix, on the Mac.
-3. A real model choosing the globe tools. Local models mostly failed, and Claude is at its usage limit until 2027-01-01.
+2. A real model choosing the globe tools. Local models mostly failed, and Claude is at its usage limit until 2027-01-01.
 
 **Limits:** ToolBox results over 8,000 characters are cut before they reach this code, so they can't be shown afterwards. The globe has no tool for filtering by airline, weather replay or camera tours.
 
