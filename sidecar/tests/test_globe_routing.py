@@ -34,7 +34,8 @@ def globe(monkeypatch):
 
 @pytest.fixture
 def model(monkeypatch):
-    """Records whether each model turn was given ToolBox."""
+    """Records whether each model turn was given ToolBox, or "plain" for one
+    without tools. Neither ever reaches a real model."""
     turns = []
 
     def respond(text, llm, toolbox, history=None, use_toolbox=True, cards=None):
@@ -42,6 +43,11 @@ def model(monkeypatch):
         steps = [tool_brain.ToolStep(kind="call", tool="mail.search", arguments={}, status="ok", ms=1)] if "inbox" in text else []
         return "ok", [], steps
     monkeypatch.setattr(tool_brain, "respond", respond)
+
+    def plain(text, llm, extra="", history=None):
+        turns.append("plain")
+        return "plain", []
+    monkeypatch.setattr(brain, "_respond_via_provider", plain)
     monkeypatch.setattr(tool_brain, "ollama_supports_tools", lambda *a: True)
     monkeypatch.setattr(brain, "_menu_action_commands", lambda text: ([], ""))
     monkeypatch.setattr(brain, "_running_apps_reply", lambda text: None)

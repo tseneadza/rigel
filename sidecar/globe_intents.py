@@ -766,6 +766,8 @@ _TRY_AGAIN = re.compile(r"^(?:(?:no|sorry|okay|ok)[,.\s]+)?(?:try|do)(?:\s+(?:it
 
 _YES = re.compile(r"^(?:yes|yeah|yep|yup|correct|right|sure)(?:[,\s]+(?:it\s+is|that's\s+(?:it|right|correct|the\s+one)))?$|"
                   r"^that's\s+(?:it|right|correct|the\s+one)$", re.I)
+_NO = re.compile(r"^(?:no|nope|nah)(?:[,\s]+(?:it\s+isn't|it's\s+not|that's\s+(?:not\s+(?:it|right|the\s+one)|wrong)))?$|"
+                 r"^that's\s+(?:not\s+(?:it|right|the\s+one)|wrong)$", re.I)
 _UNSURE: str | None = None    # the place Rigel just asked about
 _ASKED_WHICH = False          # Rigel just asked which of the results was meant
 _ANSWERED = False             # the turn before this one was answered here
@@ -808,6 +810,8 @@ def _answer_turn(text: str) -> dict[str, Any] | None:
             return _say(NOTHING_ASKED) if _ANSWERED else None
         gods_eye.accept_place(_UNSURE)
         text, _, globe = gods_eye.last_request()
+    elif _UNSURE and _NO.match(text) and gods_eye.in_conversation():
+        return _say("Okay. Say \"try again\" and the place, with its country or state.")
     elif (m := _WHAT_ABOUT.match(text)) and gods_eye.in_conversation() and gods_eye.last_request():
         words = m.group("place")
         place = None if re.search(r"\d", words) or _NOT_PLACES.search(words) else _place(words)

@@ -268,6 +268,10 @@ def _gods_eye_answer(text: str) -> dict | None:
     return globe_intents.answer(text)
 
 
+# A question or an offer: "yes" to one has to reach the brain that can act on it.
+_WANTS_AN_ANSWER = re.compile(
+    r"\?|\bif\s+you(?:'d|\u2019d|\s+would)?\s+(?:like|want|prefer)\b|\blet\s+me\s+know\b|\b(?:just\s+)?say\s+(?:yes|the\s+word)\b|"
+    r"\b(?:do|would)\s+you\s+(?:want|like)\b|\bwant\s+me\s+to\b|\b(?:shall|should)\s+i\b", re.I)
 NO_ANSWER = "Sorry, I didn't come up with an answer to that. Could you say it another way?"
 
 
@@ -298,7 +302,7 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
 
     # A "yes" to nothing sent the model back to an earlier request (live, 2026-12-25).
     said = next((h["content"] for h in reversed(history or []) if h.get("role") == "assistant"), "?")
-    if was_globe and globe_intents.is_yes(text) and "?" not in said:
+    if was_globe and globe_intents.is_yes(text) and not _WANTS_AN_ANSWER.search(said):
         return {**out, "reply": globe_intents.NOTHING_ASKED}
 
     running_apps_reply = _running_apps_reply(text)
@@ -307,6 +311,7 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
         return {**out, "reply": running_apps_reply}
 
     if small_talk.is_small_talk(text):
+        gods_eye.set_topic(None)
         reply, _ = _respond_via_provider(text, llm_config, small_talk.INSTRUCTIONS, history)
         return {**out, "reply": tool_brain.without_plumbing(reply) or NO_ANSWER}
 

@@ -46,7 +46,7 @@ On the Mac these went to the local model: slow, sometimes wrong, and once raw to
 **Done** (`globe_intents.py`)
 - "What about Paris?", "and Paris?": repeats the last globe request that named a place, of any kind, for the new place. If it wasn't written as a name and the globe doesn't know it ("what about lunch"), it goes to the model.
 - "Show me that one", "that flight", "follow it": the one result there is. With several, Rigel asks which and takes a bare "DAL60", "Delta 60" or "the first one" as the answer. "The nearest one" and "the second one" work directly.
-- "Yes" only confirms the place Rigel asked about in the turn before. Otherwise, in a globe conversation, Rigel says it hasn't asked anything, unless the model's last reply had a question in it.
+- "Yes" only confirms the place Rigel asked about in the turn before. Otherwise, in a globe conversation, Rigel says it hasn't asked anything, unless the model's last reply asked or offered something ("if you'd like", "let me know"): then "yes" goes to the brain with its tools. "No" to a place Rigel asked about asks for a better one.
 
 **Verified (cloud container):** `test_globe_follow_ups.py` through `respond_with_tools`, with a stub globe and a stub model that must not be called.
 

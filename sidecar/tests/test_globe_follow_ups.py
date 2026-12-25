@@ -1,7 +1,7 @@
 """Short follow-ups after a globe answer (from the Mac test of 2026-12-25), which used to go to the model."""
 import pytest
 
-from sidecar import gods_eye, globe_intents
+from sidecar import brain, gods_eye, globe_intents
 from sidecar.tests.test_globe_intents import VIEW, globe, ok  # noqa: F401 - globe is a fixture
 from sidecar.tests.test_globe_routing import ask, model  # noqa: F401 - model is a fixture
 
@@ -137,15 +137,36 @@ def test_yes_to_nothing_repeats_nothing(globe, model):  # noqa: F811
         assert globe.calls == [] and model == []
 
 
-def test_yes_to_the_model(globe, model):  # noqa: F811
-    from sidecar import brain
-    config = {"provider": "ollama", "ollama_model": "m"}, {"enabled": True}
-    for said, models in (("Paris is lovely.", 1), ("Do you want the weather there?", 2)):
-        model.clear()
-        ask("what's flying over Atlanta")
-        ask("tell me a joke")
-        brain.respond_with_tools("yes", *config, history=[{"role": "assistant", "content": said}])
-        assert len(model) == models
+def after(said, text="yes"):
+    return brain.respond_with_tools(text, {"provider": "ollama", "ollama_model": "m"}, {"enabled": True},
+                                    history=[{"role": "user", "content": "x"}, {"role": "assistant", "content": said}])
+
+
+@pytest.mark.parametrize("said", [
+    "Do you want the weather there?", "I can open Safari if you'd like.", "Say yes and I'll open it.", "Let me know and I'll set it up."])
+@pytest.mark.parametrize("text", ["yes", "Yes, please.", "no"])
+@pytest.mark.parametrize("before", ["why is the sky blue", "tell me a joke"])   # answered with tools, and as small talk
+def test_an_answer_to_the_model_reaches_the_brain_with_tools(globe, model, before, text, said):  # noqa: F811
+    ask("what's flying over Atlanta")
+    ask(before)
+    model.clear()
+    after(said, text)
+    assert model in ([True], [False])   # not "plain"
+
+
+@pytest.mark.parametrize("before", ["why is the sky blue", "tell me a joke"])
+def test_yes_after_a_plain_statement_does_nothing(globe, model, before):  # noqa: F811
+    ask("what's flying over Atlanta")
+    ask(before)
+    model.clear()
+    assert after("Paris is lovely.")["reply"] == globe_intents.NOTHING_ASKED and model == []
+
+
+def test_no_to_the_place_that_was_found(globe, model, monkeypatch):  # noqa: F811
+    globe.replies["aircraft_in_area"] = ok("aircraft_in_area", {"view": VIEW, "rows": ROWS}, "4 aircraft in Via Acciaioli, Comacchio, Italia.")
+    ask("flights over Akrapong")
+    globe.calls.clear()
+    assert "try again" in ask("No.")["reply"] and globe.calls == model == []
 
 
 def test_yes_away_from_the_globe_goes_to_the_model(globe, model):  # noqa: F811
