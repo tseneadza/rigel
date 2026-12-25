@@ -1294,3 +1294,22 @@ body[data-minimized="true"] {
 .gods-eye-card img { display: block; max-width: 100%; margin: 6px 0; border-radius: 6px; }
 .gods-eye-meta { font-size: 11px; opacity: 0.7; }
 .gods-eye-missing { margin: 4px 0; color: rgb(255, 190, 110); }
+
+/* ── Rigel's orb over the globe (its own see-through window) ───────────── */
+body[data-window="globe-orb"] { background: transparent; }
+.globe-orb { height: 100%; display: grid; place-items: center; overflow: hidden; transition: opacity 0.2s; }
+.globe-orb[data-front="false"] { opacity: 0; }
+.globe-orb .rigel-orb { gap: 0; cursor: pointer; }
+/* The full-size glow would reach the window's edge and show as a square. */
+.globe-orb .orb-core { box-shadow: 0 0 10px rgba(var(--orb), 0.9), 0 0 24px rgba(var(--orb), 0.45); }
+.globe-orb .rigel-orb .orb-caption {
+  display: block;
+  min-height: 17px;
+  margin-top: -4px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: #fff;
+  white-space: nowrap;
+}
+/* One orb at a time: Rigel's minimized one steps aside for the globe's. */
+body[data-orb-on-globe="true"][data-minimized="true"] .rigel-orb { visibility: hidden; }

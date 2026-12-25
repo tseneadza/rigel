@@ -6,9 +6,10 @@
 //! The globe window shares the app's menu, so Cmd+Q meant for the globe used to quit Rigel.
 
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, RunEvent, Runtime, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, WindowEvent};
 
 const GLOBE_WINDOW: &str = "gods-eye";
+const ORB_WINDOW: &str = "globe-orb";
 const QUIT: &str = "rigel-quit";
 
 #[derive(Default)]
@@ -64,7 +65,16 @@ pub fn on_run_event<R: Runtime>(app: &AppHandle<R>, event: RunEvent) {
     RunEvent::WindowEvent { label, event: WindowEvent::CloseRequested { .. }, .. } => {
       log::info!("window \"{label}\" was asked to close");
     }
-    RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } => log::info!("window \"{label}\" closed"),
+    RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } => {
+      log::info!("window \"{label}\" closed");
+      // Its orb is a separate window that would stay open, unseen, and keep Rigel running.
+      if label == GLOBE_WINDOW {
+        if let Some(orb) = app.get_webview_window(ORB_WINDOW) {
+          let _ = orb.destroy();
+        }
+        let _ = app.emit("rigel://globe-front", false);
+      }
+    }
     RunEvent::ExitRequested { code, .. } => {
       let reason = code.map_or("its last window closed".into(), |code| format!("the app asked to exit, code {code}"));
       app.state::<ExitReason>().set(&reason);

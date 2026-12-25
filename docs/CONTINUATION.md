@@ -4,6 +4,22 @@ Read this first at the start of every Rigel session. Newest entry on top.
 
 ---
 
+## Rigel's orb on the globe, with click to talk (2026-12-25, not yet run on the Mac)
+
+Tony asked to see the orb while the globe window is in front, and to talk to Rigel from there. He approved the mockup (`orb-on-globe-v1.html`, vault `Projects/rigel/Mockups/`) with one change: a click on the orb listens without the wake phrase. Built on top of PR #17 and the exit fix below.
+
+**Done**
+- `globeOrb.js`, `GlobeOrb.jsx`, `capabilities/globe-orb.json` (new): a 130 px see-through window (`globe-orb`), a child of the globe's. The main window sends it Rigel's state; it sends back clicks and whether the globe is in front. Dragging it settles it in the nearest corner, which is remembered.
+- `App.jsx`: a click arms one listen-once, and only that transcript is taken as a request. Any other listen-once with no approval waiting is still dropped (the 2026-11-22 bug). A click while Rigel talks cuts the reply short and listens; a click on a listen started by a click stops it.
+- An approval brings Rigel's window in front, and the globe stops floating above everything until it's answered.
+- Rigel's minimized orb hides while the globe's orb shows. `exit_log.rs` closes the orb with the globe, or it would keep the app running.
+
+**Verified (cloud container):** 154 desktop tests. In a cut-down Tauri app on Linux with the real UI, a stub globe page and a stub `voice_listen_once`: the orb shows, changes with the voice state, a click asks for a listen and leaves the globe in front, a drag settles in the corner and is remembered, it moves with the globe, and closes with it. The macOS code is type-checked only. On Linux the orb's window came out 200 px, not 130.
+
+**Not verified, check on the Mac:** the orb over a full-screen globe; one click (not two) starts listening and the globe stays in front; real microphone, click to reply; the wake phrase with the globe in front; dragging; switching between the two windows.
+
+---
+
 ## Street level, cockpit and full zoom on the globe (2026-12-25, in review)
 
 Branch `claude/project-thread-3zokrm`, from main at 50878fd (rigel PRs #14 and #15 are merged). Covers what Tony's voice test missed.
@@ -30,7 +46,6 @@ Branch `claude/project-thread-3zokrm`, from main at 50878fd (rigel PRs #14 and #
 
 ---
 
-## Rigel can use all of God's Eye View, and "show those on the globe" works (2026-12-24, merged 2026-12-25)
 ## Why Rigel "closed by itself", and a log line for every exit (2026-12-25, in review)
 
 **Found** in the Mac's system log (`log show`, process `app`, subsystem `com.apple.AppKit`): no stop from 23:33 to 02:28 local was a crash.
@@ -48,7 +63,7 @@ Branch `claude/project-thread-3zokrm`, from main at 50878fd (rigel PRs #14 and #
 
 ---
 
-## Rigel can use all of God's Eye View, and "show those on the globe" works (2026-12-24, in review)
+## Rigel can use all of God's Eye View, and "show those on the globe" works (2026-12-24, merged 2026-12-25)
 
 Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floating-windows` (PR #14). Tony approved mockup v2 (`gods-eye-view-floating-windows-v2.html`, in the vault's `Projects/rigel/Mockups/`): result cards beside the globe, for any result with a location.
 

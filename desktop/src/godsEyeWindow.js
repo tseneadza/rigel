@@ -9,6 +9,8 @@
  * It shows only the globe: `?embed=1` is the globe app's own bare view, with no
  * panels, HUD or voice controls, so the only voice is Rigel's.
  */
+import { openGlobeOrb } from "./globeOrb.js";
+
 const GLOBE_URL = "http://localhost:4173";
 const LABEL = "gods-eye";
 const BOUNDS_KEY = "rigel.godsEyeWindow";
@@ -110,6 +112,11 @@ export async function openGlobeWindow(url, view) {
   }
 }
 
+/** The globe is worth having without the orb, so a failure is only logged. */
+function addOrb(globe) {
+  openGlobeOrb(globe).catch((err) => console.error("Couldn't put Rigel's orb on the globe:", err));
+}
+
 /** Hands the open globe a view, which it flies to without reloading. */
 async function applyView(view) {
   const { invoke } = await import("@tauri-apps/api/core");
@@ -120,6 +127,7 @@ async function showGlobe(url, view) {
   const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
   const open = await WebviewWindow.getByLabel(LABEL);
   if (open) {
+    addOrb(open);
     if (view) await applyView(view);
     else if (url) {
       const { invoke } = await import("@tauri-apps/api/core");
@@ -141,6 +149,7 @@ async function showGlobe(url, view) {
     win.once("tauri://error", (event) => reject(new Error(String(event.payload))));
   });
   rememberBounds(win).catch(() => {});
+  addOrb(win);
   if (view?.follow?.cockpit) await applyView(view);   // the link only follows the plane
   return true;
 }

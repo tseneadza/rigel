@@ -76,3 +76,14 @@ storms 620 miles, aircraft, ships and fires 50 miles. Bigger places, such as a s
 
 All of these are read-only, so they have no approval step. Match the whole sentence, pass the place through `_place()`, and add the
 wording to `sidecar/tests/test_globe_intents.py` together with ordinary sentences that must not match.
+
+## Rigel's orb on the globe
+
+While the globe window is in front, Rigel's orb sits in a corner of it and shows what Rigel is doing: blue when idle, orange while listening, yellow while working, green while speaking.
+
+- Say the wake phrase as usual, or click the orb to talk without it. Clicking while Rigel speaks cuts the reply short and listens. Clicking again while it listens stops it.
+- Drag the orb to another corner to keep it there.
+- If a request needs an approval, Rigel's own window comes to the front with the card.
+- "Voice is off" on the orb means listening is off in Settings → Voice.
+
+The orb is its own small window (`globe-orb`, `desktop/src/globeOrb.js`). It never takes the keyboard from the globe, and holds no logic: the main window sends it a state and a caption.
