@@ -8,7 +8,7 @@ Read this first at the start of every Rigel session. Newest entry on top.
 
 - DONE: `desktop/src/voiceRoutes.js`. Whole-sentence routes run before the brain, in `sendChat` (`api.js`), for typed and spoken input: stop ("stop", "wait", "be quiet", "that's enough", optional "Rigel,"), time, date. These turns never reach the sidecar, so they are not in the saved chat history.
 - DONE: stop word. Settings > Voice records it in three takes (mockup `docs/mockups/voice/stop-word-enroll-v1.html`, approved by Tony 2026-12-25), saved as `~/.rigel/stopword.rpw`. `listener.rs` runs a second rustpotter detector only while Rigel speaks; a hit calls `tts::cut_speech` and starts no recording. A running listener picks up a new or cleared stop word by itself. With none trained, the listener behaves as before.
-- VERIFIED (Linux container, not the Mac): the desktop crate compiles and `cargo test --lib voice::` passes (33, 6 ignored); desktop vitest 158 pass; `vite build` passes. No test covers the detector hearing a real stop word.
+- VERIFIED (Linux container, not the Mac): the desktop crate compiles and `cargo test --lib voice::` passes (33, 6 ignored); desktop vitest 161 pass; `vite build` passes. No test covers the detector hearing a real stop word.
 - SEEN ONCE: 1 of 156 desktop tests failed in one run and passed in the next 17; the output was not kept, so the test is unknown.
 - NOT VERIFIED: anything on the Mac.
 - NEXT, on the Mac: (1) build and install the branch; (2) record a stop word; (3) say it during a long reply, and check it cuts off; (4) let Rigel talk without interrupting, and check it never cuts itself off; (5) the mid-sentence pause check in `docs/features/voice-pipeline.md`.

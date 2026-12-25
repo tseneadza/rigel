@@ -47,6 +47,13 @@ describe("time and date routes", () => {
     }
   });
 
+  it.each(["What's the... date?", "What's the, date?", "What\u2019s the\u2026 date?"])(
+    "still answers when a pause is transcribed as punctuation: %j",
+    async (text) => {
+      expect((await runLocalRoute(text))?.local).toBe("date");
+    }
+  );
+
   it("leaves other sentences to the brain", async () => {
     expect(await runLocalRoute("what time is my flight")).toBeNull();
     expect(await runLocalRoute("open Safari")).toBeNull();

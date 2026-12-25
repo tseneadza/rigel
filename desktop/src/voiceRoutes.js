@@ -24,7 +24,8 @@ const DATE = new RegExp(
 );
 
 function normalize(text) {
-  return String(text ?? "").replace(/\u2019/g, "'").replace(/\s+/g, " ").trim();
+  // Speech-to-text writes a pause as "..." or a comma: "What's the... date?"
+  return String(text ?? "").replace(/\u2019/g, "'").replace(/[\s,.\u2026]+/g, " ").trim();
 }
 
 export function timeReply(now = new Date()) {
