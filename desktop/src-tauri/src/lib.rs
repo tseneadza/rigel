@@ -1,10 +1,14 @@
+mod exit_log;
 mod globe_link;
 mod toolbox_link;
 mod voice;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-  tauri::Builder::default()
+  let builder = tauri::Builder::default();
+  #[cfg(target_os = "macos")]
+  let builder = builder.menu(exit_log::menu);
+  builder
     .plugin(tauri_plugin_global_shortcut::Builder::new().build())
     .manage(voice::tts::TtsState::default())
     .manage(voice::ListenerState::default())
@@ -31,6 +35,8 @@ pub fn run() {
       globe_link::globe_window_failed,
     ])
     .on_page_load(globe_link::log_page_load)
+    .manage(exit_log::ExitReason::default())
+    .on_menu_event(exit_log::on_menu)
     .setup(|app| {
       // Logging is on in release builds too: the voice pipeline can only be
       // diagnosed from what it logs (wake-word scores, recording levels,
@@ -52,6 +58,7 @@ pub fn run() {
       )?;
       Ok(())
     })
-    .run(tauri::generate_context!())
-    .expect("error while running tauri application");
+    .build(tauri::generate_context!())
+    .expect("error while running tauri application")
+    .run(exit_log::on_run_event);
 }

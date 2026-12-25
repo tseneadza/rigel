@@ -31,6 +31,24 @@ Branch `claude/project-thread-3zokrm`, from main at 50878fd (rigel PRs #14 and #
 ---
 
 ## Rigel can use all of God's Eye View, and "show those on the globe" works (2026-12-24, merged 2026-12-25)
+## Why Rigel "closed by itself", and a log line for every exit (2026-12-25, in review)
+
+**Found** in the Mac's system log (`log show`, process `app`, subsystem `com.apple.AppKit`): no stop from 23:33 to 02:28 local was a crash.
+- 23:53, 00:03 and 02:28: `terminate:` alone, which is the Quit menu item or Cmd+Q. At 23:53 the globe window was open; at 02:28 it had closed 2.6 s before. Who pressed it isn't recorded.
+- 23:33, 00:07 and 02:05: "Handling Quit AppleEvent", so another program (or the Dock) asked Rigel to quit. The sender isn't recorded.
+- Rigel can't have clicked its own Quit without an approval, and closing the globe window doesn't end the app.
+
+**Done**
+- `exit_log.rs` (new): with the globe window in front, Quit and Cmd+Q close only the globe; a second one quits Rigel. `Rigel.log` records "Rigel started", each window closing, and "Rigel exiting: <reason>". A log that ends without that line means the process was killed or crashed.
+- `vitest.setup.js`: the 5 `openGlobeWindow` tests failed on Node 26 because Node's own empty `localStorage` hides jsdom's.
+
+**Verified (cloud container):** in a cut-down Tauri app on Linux, closing the globe leaves the app running and closing the last window logs the reason. The macOS code is type-checked only. Desktop tests: 140 passed on Node 22 and on Node 26.5.0, where 5 had failed.
+
+**Not verified:** Cmd+Q and the new menu on the Mac.
+
+---
+
+## Rigel can use all of God's Eye View, and "show those on the globe" works (2026-12-24, in review)
 
 Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floating-windows` (PR #14). Tony approved mockup v2 (`gods-eye-view-floating-windows-v2.html`, in the vault's `Projects/rigel/Mockups/`): result cards beside the globe, for any result with a location.
 
