@@ -213,6 +213,8 @@ GODS_EYE_SHOW_LAST_TOOL = {
     "input_schema": {"type": "object", "properties": {}},
 }
 _GLOBE_WORDS = re.compile(r"\bgod['\u2019]?s[\s-]*eye\b|\bglobe\b", re.I)
+_POINTS_AT_EARLIER = re.compile(
+    r"\b(?:that|those|these|this|them|they|their|it|its|same|ones?|first|second|third|last|nearest|closest|highest|lowest|fastest)\b", re.I)
 GODS_EYE_KIT = [GODS_EYE_TOOLS_TOOL, GODS_EYE_CALL_TOOL, GODS_EYE_SHOW_LAST_TOOL, GODS_EYE_OPEN_TOOL]
 
 NUDGE = ("You haven't run any tool yet, so nothing has happened. If one of the tools toolbox_need returned "
@@ -243,8 +245,9 @@ class ToolStep:
 class _Runner:
     """Executes need/call against ToolBox and records steps."""
 
-    def __init__(self, base_url: str | None):
+    def __init__(self, base_url: str | None, asked: str | None = None):
         self.base_url = base_url      # None: no ToolBox this turn, only the globe
+        self.asked = asked            # what the user said, to check a flight against
         self.client = toolbox_client.client()
         self.steps: list[ToolStep] = []
         # Tool names toolbox_need actually returned this turn. toolbox_call is
@@ -298,6 +301,22 @@ class _Runner:
             return lambda started: self._gods_eye({"tool": tool, "arguments": arguments}, started)
         return None
 
+    def _old_flight(self, arguments: dict) -> bool:
+        """Whether this looks up a flight left over from an earlier turn. Live
+        (2026-12-25): asked about Accra, the model looked up FFT2899 from an
+        Atlanta search before it and answered with that."""
+        wanted = {str(arguments[k]).strip().lower() for k in ("callsign", "icao24") if arguments.get(k)}
+        if self.asked is None or not wanted or any(s.kind == "call" and s.status == "ok" for s in self.steps):
+            return False
+        if _POINTS_AT_EARLIER.search(self.asked):
+            return False
+        for row in (gods_eye.last() or {}).get("rows") or []:
+            names = {str(row[k]).strip().lower() for k in ("id", "icao24", "callsign") if row.get(k)}
+            wanted |= names if names & wanted else set()
+        said = re.sub(r"[^a-z0-9]", "", self.asked.lower())
+        numbers = {"".join(re.findall(r"\d+", name)) for name in wanted if re.fullmatch(r"[a-z]{1,3}\d{2,4}[a-z]{0,2}", name)}
+        return not any(name in said for name in wanted | numbers)   # "Delta 1480" is DAL1480
+
     def _gods_eye(self, args: dict, started: float) -> tuple[str, bool]:
         tool = str(args.get("tool") or "")
         arguments = _call_arguments(args)
@@ -306,6 +325,9 @@ class _Runner:
             return f"{tool!r} is not available. Use one of: {', '.join(offered)}.", True
         if not offered:
             return "God's Eye View's tools couldn't be read, so nothing was run.", True
+        if self._old_flight(arguments):
+            return ("The user didn't name that flight in this message, so it's from an earlier answer. Don't use it. "
+                    "Look up what they asked for now, or say you couldn't find it.", True)
         response = gods_eye.call_tool(tool, arguments)
         ok = response["ok"]
         if ok:
@@ -641,7 +663,7 @@ def respond(text: str, llm_config: dict, toolbox_config: dict,
     if use_toolbox:
         base_url = toolbox_client.discover_base_url(toolbox_config.get("url"))
         toolbox_client.client().ping(base_url)  # fail fast, before spending an LLM call
-    runner = _Runner(base_url)
+    runner = _Runner(base_url, text)
     max_steps = max(1, min(int(toolbox_config.get("max_steps") or DEFAULT_MAX_STEPS), 15))
     provider = llm_config.get("provider")
     try:

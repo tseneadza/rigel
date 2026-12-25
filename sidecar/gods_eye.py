@@ -288,6 +288,7 @@ def _call_bridge(tool: str, arguments: dict[str, Any], base: str | None = None) 
 # ── the last result with places in it ("show those") ──────────────────────
 
 _LAST: dict[str, Any] | None = None
+_REQUEST: tuple[str, str, bool] | None = None   # the last request about a place: its words, the place, globe named
 _VIEW: dict[str, Any] | None = None   # the view last put on the globe
 _TOPIC = 0                            # turns for which "those" can still mean the globe
 
@@ -356,6 +357,16 @@ def last() -> dict[str, Any] | None:
     return _LAST if _LAST and _LAST["rows"] else None
 
 
+def last_request() -> tuple[str, str, bool] | None:
+    """The last request that named a place, for "try again, <another place>"."""
+    return _REQUEST
+
+
+def remember_request(text: str, place: str, globe: bool) -> None:
+    global _REQUEST
+    _REQUEST = (text, place, globe)
+
+
 def in_conversation() -> bool:
     """Whether the globe is what Rigel and Tony were just talking about."""
     return _TOPIC > 0
@@ -370,8 +381,8 @@ def set_topic(globe: bool | None) -> None:
 
 def forget() -> None:
     """A new chat starts with nothing for "those" to mean."""
-    global _LAST
-    _LAST = None
+    global _LAST, _REQUEST
+    _LAST = _REQUEST = None
     set_topic(False)
 
 

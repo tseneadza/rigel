@@ -60,6 +60,13 @@ Right after a globe request, "show me their positions", "where are they" or "put
 A request Rigel misses doesn't end the subject; one that uses another tool does. After another subject, name the globe: "show me those on the globe". Requests that are only about the globe never use ToolBox,
 and never fall back to clicking a menu item in another app.
 
+## Misheard requests
+
+- "Try again" repeats the last request that named a place. "Try again, Accra" repeats it for another place.
+- A capital city that came through wrong ("a craw ganna") is matched by sound when the globe can't find it.
+- "Track in 728 AM" means N728AM if that is the only listed flight ending in 728AM. If not, Rigel asks which one.
+- If a place can't be found, Rigel says so and doesn't fall back on earlier results.
+
 ## How far "near" reaches
 
 A place name means its own boundary to the globe, so Rigel searches at least this far around it, and says so: quakes 190 miles,

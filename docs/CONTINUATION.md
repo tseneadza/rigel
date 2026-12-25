@@ -29,6 +29,23 @@ Tony asked to see the orb while the globe window is in front, and to talk to Rig
 
 ---
 
+## Globe requests misheard in the combined test (2026-12-25, not yet run on the Mac)
+
+Five requests from Tony's voice test went to the model, and one was answered with a flight left over from an earlier search (FFT2899, when he had asked about Accra). On top of PR #17, sidecar only.
+
+**Done**
+- A place that can't be found is said so, with no card, and "those" no longer means the results before it. A misheard capital is matched by its consonants ("a craw ganna", "Accra Gana": Accra, Ghana), only when the globe doesn't know the place or the words can't be one (`capitals.py`).
+- "Try again" repeats the last request that named a place; "try again, Lagos" repeats it there.
+- "Track in 728 AM" is N728AM only when that is the one flight in the last results ending that way. Otherwise Rigel asks which flight.
+- "Tell me the aircraft in God's Eye View" turns the flights layer on.
+- The model can't look up a flight that wasn't named in the message, unless the message points back ("that one") or it found the flight in the same turn.
+
+**Verified (cloud container):** the exact phrases from the log, in tests with a stub globe (`test_globe_misheard.py`). 473 sidecar tests pass; 62 fail for lack of ToolBox's `toolbox_approvals`, as before.
+
+**Not verified:** by voice or against the live globe. How the globe's own place search handles "Accra Gana" is unknown: if it returns some other place, Rigel will use that one and name it.
+
+---
+
 ## Street level, cockpit and full zoom on the globe (2026-12-25, in review)
 
 Branch `claude/project-thread-3zokrm`, from main at 50878fd (rigel PRs #14 and #15 are merged). Covers what Tony's voice test missed.

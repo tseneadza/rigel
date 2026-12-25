@@ -15,7 +15,7 @@ import re
 from datetime import datetime
 from typing import Any, Callable
 
-from sidecar import gods_eye, street_level
+from sidecar import capitals, gods_eye, street_level
 
 # ── clearing away the words around a request ──────────────────────────────
 
@@ -35,7 +35,7 @@ _SEE = re.compile(r"^(?:i\s+(?:want|wanna|need)(?:\s+to)?|i'd\s+like\s+to|i\s+wo
 # The globe named first: "on the globe, show me ...", "open the globe and show me ...", "show me on the globe the ...".
 _GLOBE_FIRST = re.compile(
     rf"^(?:(?:on|in|using|with)\s+{_GLOBE}[,\s]+|(?:use|open|bring\s+up|pull\s+up|launch|go\s+to)\s+(?:up\s+)?{_GLOBE}[,\s]+(?:to|and|then)\s+)"
-    rf"(?={_SHOW_VERB}\b|(?:find|what|which|where|how|zoom|take|go|fly|give|track|follow|turn|switch|put|stop|exit|leave)\b)", re.I)
+    rf"(?={_SHOW_VERB}\b|(?:find|what|which|where|how|zoom|take|go|fly|give|track|follow|turn|switch|put|stop|exit|leave|try|do)\b)", re.I)
 _GLOBE_MIDDLE = re.compile(rf"^({_SHOW_VERB}(?:\s+me)?)\s+(?:up\s+)?on\s+{_GLOBE}\s+(?=\S)", re.I)
 
 
@@ -43,6 +43,10 @@ _GLOBE_MIDDLE = re.compile(rf"^({_SHOW_VERB}(?:\s+me)?)\s+(?:up\s+)?on\s+{_GLOBE
 _HEARD = (
     (re.compile(r"\bquakes\s?n(?:ier|ear)\b", re.I), "quakes near"),
     (re.compile(r"\bquake's\b", re.I), "quakes"),
+    (re.compile(r"\b(flight|plane)'s\b(?=\s+(?:over|above|near|around|in|on|flying)\b)", re.I), r"\1s"),
+    # "Tell me, the aircraft and God's Eye View."
+    (re.compile(rf"\b(flights?|planes?|aircraft|airplanes?)\s+and\s+(?={_GLOBE}\b)", re.I), r"\1 in "),
+    (re.compile(r"^((?:rigel[,\s]+)?(?:tell|show|give)\s+me)[,.]\s+", re.I), r"\1 "),
     (re.compile(r"\b(?:cop|cock|cook)[\s-]?(?:pit|tick|pick)\b", re.I), "cockpit"),
 )
 # "Show me quakes near Tokyo. Take me to them on the globe."
@@ -64,7 +68,8 @@ def _clean(text: str) -> tuple[str, bool]:
         globe = globe or without != shorter
         if without == text:
             if globe:   # "put the flights over Atlanta on the globe"
-                text = re.sub(rf"^{_SHOW_VERB}\s+(?:me\s+)?", "show me ", text, flags=re.I)
+                text = re.sub(rf"^(?:{_SHOW_VERB}\s+(?:me\s+)?|(?:tell|give)\s+me\s+(?=(?:the\s+)?(?:flights?|planes?|aircraft|airplanes?)\b))",
+                              "show me ", text, flags=re.I)
             return text, globe
         text = without
 
@@ -89,14 +94,20 @@ _JOINED_NAMES = frozenset((
     "st kitts and nevis", "newfoundland and labrador", "tyne and wear", "sao tome and principe"))
 
 
+_PLACE_WORDS: list[str] = []   # the words taken as a place in the request being answered
+
+
 def _place(text: str) -> str | None:
     """A place name worth looking up, or None if this isn't one."""
+    _PLACE_WORDS.append(text)
     place = re.sub(r"^the\s+", "", text.strip(" ,'\""), flags=re.I)
     words = re.findall(r"[^\W\d_]+(?:'s)?", place.lower())
     if not words or len(words) > 6 or not re.match(r"[^\W\d_]", place):
         return None
-    if re.search(r"[^\w\s.,'()-]", place) or _NOT_IN_A_PLACE.intersection(words):
+    if re.search(r"[^\w\s.,'()-]", place):
         return None
+    if other := _NOT_IN_A_PLACE.intersection(words):
+        return capitals.sounds_like(place) if other <= {"a", "an"} else None   # "a craw ganna"
     if "and" in words and place.lower() not in _JOINED_NAMES:
         return None
     return place
@@ -192,7 +203,9 @@ _ONE_FLIGHT = re.compile(
     r"(?:\s+air\s?lines?|\s+airways)?\s*(?:flight\s+)?(?P<number>\d{1,4}[a-z]?)$", re.I)
 # A callsign as Rigel lists it: CAL5345, BAW27K, or a tail number like N883AE.
 _CALLSIGN = re.compile(r"[a-z]{3}\d{1,4}[a-z]{0,2}|n\d{1,5}[a-z]{0,2}", re.I)
-_BY_CALLSIGN = re.compile(r"^(?P<verb>track|follow|find|locate|show\s+me|where(?:'s|\s+is))\s+(?P<flight>flight\s+)?(?P<name>[a-z0-9][a-z0-9 -]{1,11})$", re.I)
+# Speech-to-text hears the N of a tail number as a word, and "AM" as a time: "in 728 AM", "in 7:28 a.m.".
+_HEARD_TAIL = re.compile(r"(?:(?:in|an|and|end|en|m|n)\s+)?(?P<tail>\d[\d\s:.-]*(?:\s*[a-z]\.?\s?){0,2})", re.I)
+_BY_CALLSIGN = re.compile(r"^(?P<verb>track|follow|find|locate|show\s+me|where(?:'s|\s+is))\s+(?P<flight>flight\s+)?(?P<name>[a-z0-9][a-z0-9 .:-]{1,15})$", re.I)
 _ONE_SHIP = re.compile(r"^(?:track|find|locate|show\s+me|where(?:'s|\s+is))\s+(?:the\s+)?(?:(?:cargo|cruise|container)\s+)?(?:ship|vessel|tanker)\s+"
                        r"(?:called\s+|named\s+)?(?P<name>[\w][\w .'-]{1,40})$", re.I)
 _FOLLOW_ISS = re.compile(rf"^(?:track|follow|show\s+me|where(?:'s|\s+is))\s+{_ISS}$", re.I)
@@ -306,6 +319,7 @@ _NO_PLACE = re.compile(rf"^(?:(?:tell|show)\s+me\s+)?(?:what|which|how\s+many)\s
 
 # ── answers ───────────────────────────────────────────────────────────────
 
+_UNKNOWN_PLACE = re.compile(r'(?:.*?: )?No place matched "(.+?)"')
 _ISO_TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?Z")
 
 
@@ -323,6 +337,11 @@ def _say(reply: str, cards: list[dict] | None = None, url: str | None = None, op
 
 
 def _failed(response: dict[str, Any]) -> dict[str, Any]:
+    if m := _UNKNOWN_PLACE.match(str(response["error"] or "")):
+        # No card, and nothing kept: "those" must not go back to the results for another place.
+        gods_eye.remember(response["tool"], {"rows": []}, f"I couldn't find a place called {m.group(1)}.")
+        return {**_say(f"I couldn't find a place called {m.group(1)}. Say \"try again\" and the place, "
+                       "with its country or state."), "unknown_place": m.group(1)}
     card = gods_eye.to_card(response)
     if card["status"] == "offline":
         return _say(f"God's Eye View is offline. {card['detail']}", [card])
@@ -531,9 +550,10 @@ def _cockpit(before: str, what: str | None) -> dict[str, Any] | None:
         return _show({"view": {**view, "follow": {"kind": follow["kind"], "id": follow["id"]}}},
                      "Out of the cockpit. I'm still following the flight.")
     if what and not _THAT_FLIGHT.match(what):
-        named = _callsign("track flight " + re.sub(r"^(?:the\s+)?(?:flight\s+)?", "", what, flags=re.I))
-        if not named:
-            return None
+        flight = "track flight " + re.sub(r"^(?:the\s+)?(?:flight\s+)?", "", what, flags=re.I)
+        named = _callsign(flight) or _misheard_flight(flight)
+        if not isinstance(named, tuple):
+            return named
         found = _one_flight("find", named[1], False)
         if "is in the air" not in found["reply"]:
             return found
@@ -614,7 +634,7 @@ def _globe_controls(text: str, globe: bool) -> dict[str, Any] | None:
 def _callsign(text: str) -> tuple[str, str] | None:
     """``(verb, callsign)`` when one flight is asked for, or None."""
     if m := _BY_CALLSIGN.match(text):
-        verb, name = m.group("verb").lower(), re.sub(r"[ -]", "", m.group("name")).upper()
+        verb, name = m.group("verb").lower(), re.sub(r"[ .:-]", "", m.group("name")).upper()
         rows = (gods_eye.last() or {}).get("rows") or []
         listed = name in {str(r.get("callsign") or "").strip().upper() for r in rows} - {""}
         # "find abc123" could be anything, unless Rigel just listed it.
@@ -628,6 +648,28 @@ def _callsign(text: str) -> tuple[str, str] | None:
     if not m.group("flight") and code not in AIRLINES:
         return None
     return m.group("verb").lower(), f"{code}{m.group('number').upper()}"
+
+
+def _misheard_flight(text: str) -> tuple[str, str] | dict[str, Any] | None:
+    """A tail number that came through as "in 728 AM". It counts only as the one
+    flight in the last results that ends that way; otherwise Rigel asks."""
+    m = _BY_CALLSIGN.match(text)
+    heard = _HEARD_TAIL.fullmatch(m.group("name")) if m else None
+    if not heard:
+        return None
+    tail = re.sub(r"[^a-z0-9]", "", heard.group("tail"), flags=re.I).upper()
+    # "track 5" or "find in 10" on its own could be about anything.
+    if len(tail) < 3 or not (m.group("flight") or (m.group("verb").lower() in ("track", "follow") and tail[-1].isalpha())):
+        return None
+    rows = (gods_eye.last() or {}).get("rows") or []
+    listed = dict.fromkeys(str(r.get("callsign") or "").strip().upper() for r in rows)
+    matches = [name for name in listed if re.fullmatch(rf"[A-Z]*{tail}", name)]
+    if len(matches) == 1:
+        return m.group("verb").lower(), matches[0]
+    said = m.group("name").strip()
+    if matches:
+        return _say(f"Which flight? \"{said}\" could be {' or '.join(matches[:3])}.")
+    return _say(f"Which flight? I heard \"{said}\", and none of the flights I last listed end that way.")
 
 
 def _one_flight(verb: str, callsign: str, globe: bool) -> dict[str, Any]:
@@ -649,10 +691,49 @@ def _one_flight(verb: str, callsign: str, globe: bool) -> dict[str, Any]:
     return {**shown, "cards": [card, *shown["cards"]]}
 
 
+_TRY_AGAIN = re.compile(r"^(?:(?:no|sorry|okay|ok)[,.\s]+)?(?:try|do)(?:\s+(?:it|that))?\s+again"
+                        r"(?:[,.:\s]+(?:(?:with|for|in|over|near|at|using)\s+)?(?P<place>.+))?$", re.I)
+
+
 def answer(text: str) -> dict[str, Any] | None:
     """``{reply, cards, commands}`` for a globe request, or None for anything else."""
     text, globe = _clean(text)
+    if m := _TRY_AGAIN.match(text):
+        before = gods_eye.last_request()
+        if not before or not (globe or gods_eye.in_conversation()):
+            return None
+        text, old, was_globe = before
+        globe = globe or was_globe
+        if m.group("place"):
+            place = _place(m.group("place"))
+            if not place:
+                return None
+            text = _swap(text, old, place)
+    result, place = _answer_for_place(text, globe)
+    unknown = result and result.pop("unknown_place", None)
+    if unknown and (meant := capitals.sounds_like(unknown)):
+        text = _swap(text, place, meant)
+        result, place = _answer_for_place(text, globe)
+        if result:
+            result.pop("unknown_place", None)
+    if place:
+        gods_eye.remember_request(text, place, globe)
+    return result
 
+
+def _swap(text: str, old: str, new: str) -> str:
+    before, _, after = text.rpartition(old)
+    return f"{before}{new}{after}"
+
+
+def _answer_for_place(text: str, globe: bool) -> tuple[dict[str, Any] | None, str | None]:
+    """The answer, and the words in ``text`` it took as a place."""
+    _PLACE_WORDS.clear()
+    result = _answer(text, globe)
+    return result, _PLACE_WORDS[-1] if _PLACE_WORDS else None
+
+
+def _answer(text: str, globe: bool) -> dict[str, Any] | None:
     if (_POINTS_BACK.match(text) and (globe or gods_eye.in_conversation())) or (globe and _SHOW_ME.match(text)):
         shown = gods_eye.show_last()
         return _say(shown["text"], [shown["card"]] if shown["card"] else [], shown["url"], opened=shown["ok"])
@@ -671,8 +752,8 @@ def answer(text: str) -> dict[str, Any] | None:
     if _FOLLOW_ISS.match(text) and (globe or re.match(r"track|follow", text, re.I)):
         return _show({"camera": WHOLE_EARTH, "layers": ["satellites"], "follow": {"kind": "satellite", "id": "25544"}},
                      "Following the space station on the globe.")
-    if flight := _callsign(text):
-        return _one_flight(*flight, globe)
+    if flight := _callsign(text) or _misheard_flight(text):
+        return _one_flight(*flight, globe) if isinstance(flight, tuple) else flight
     if m := _ONE_SHIP.match(text):
         return _search("find_vessel", {"name": m.group("name").strip()}, globe)
 
