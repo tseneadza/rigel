@@ -232,6 +232,7 @@ _GODS_EYE_SHOW_LAST = re.compile(
 
 
 _NAMES_GLOBE = re.compile(r"\bgod['\u2019]?s\s+eye\b|\bthe\s+globe\b", re.I)
+_MENU_WORDS = re.compile(r"\b(?:menu|click|press|select)\b", re.I)
 _NEEDS_TOOLBOX = re.compile(
     r"\b(?:e-?mails?|mail|messages?|text|slack|calendar|remind(?:er)?|notes?|files?|folders?|documents?|save|send|write|"
     r"git|github|repo|code|commit|log|logs|disk|memory|cpu|process(?:es)?|restart|install)\b", re.I)
@@ -285,12 +286,14 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
         return out
 
     gods_eye_answer = _gods_eye_answer(text)
-    gods_eye.set_topic(gods_eye_answer is not None)
+    was_globe = gods_eye.in_conversation()
     if gods_eye_answer is not None:
+        gods_eye.set_topic(True)
         return {**out, **gods_eye_answer}
 
     running_apps_reply = _running_apps_reply(text)
     if running_apps_reply is not None:
+        gods_eye.set_topic(False)
         return {**out, "reply": running_apps_reply}
 
     enabled = toolbox_config.get("enabled", True)
@@ -345,7 +348,10 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
     # Menu-action fallback only when ToolBox didn't already handle the turn:
     # after a tool answered, a fuzzy menu note ("could be File > New File…")
     # is noise unrelated to what was asked (seen live 2026-11-15).
-    if not commands and not out["tool_steps"]:
+    # Nor for the globe: "zoom in as far as you can go" matched another app's
+    # Zoom In menu item and left an approval waiting (live 2026-12-25).
+    about_globe = bool(_NAMES_GLOBE.search(_name_globe(text))) or (was_globe and not _MENU_WORDS.search(text))
+    if not commands and not out["tool_steps"] and not about_globe:
         menu_commands, note = _menu_action_commands(text)
         commands = menu_commands
         if note:
@@ -355,7 +361,10 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
     if len(opens) > 1:   # one window: keep the one with a view to open on
         keep = next((c for c in opens if c["args"].get("url")), opens[0])
         commands = [c for c in commands if c.get("action") != "open_globe" or c is keep]
-    gods_eye.set_topic(bool(opens) or any(str(s.get("tool")).startswith("gods-eye-view.") for s in out["tool_steps"]))
+    if opens or any(str(s.get("tool")).startswith("gods-eye-view.") for s in out["tool_steps"]):
+        gods_eye.set_topic(True)
+    else:
+        gods_eye.set_topic(False if commands or out["tool_steps"] else None)
     out["reply"], out["commands"] = reply, commands
     return out
 

@@ -159,7 +159,7 @@ def test_flights_are_answered_then_shown_without_a_model(globe, monkeypatch):
                             "By airline: Frontier 3, United 1.")
     assert out["commands"] == [] and out["cards"][0]["headline"] == "2 of 7"
     out = brain.respond_with_tools("show me those on the globe", llm, {"enabled": True})
-    assert out["commands"] == [{"action": "open_globe", "args": {"url": URL}}]
+    assert [c["args"]["url"] for c in out["commands"]] == [URL]
 
 
 def test_small_city_says_how_far_out_it_looked(globe, monkeypatch):
@@ -173,7 +173,7 @@ def test_small_city_says_how_far_out_it_looked(globe, monkeypatch):
 def test_naming_the_globe_opens_the_results_on_it(globe):
     globe.replies["aircraft_in_area"] = ok("aircraft_in_area", FOUND)
     answer = globe_intents.answer("show me planes near Atlanta on the globe")
-    assert answer["reply"].endswith("It's on the globe.") and answer["commands"][0]["args"] == {"url": URL}
+    assert answer["reply"].endswith("It's on the globe.") and answer["commands"][0]["args"]["url"] == URL
 
 
 def test_results_without_coordinates_can_still_be_shown(globe):

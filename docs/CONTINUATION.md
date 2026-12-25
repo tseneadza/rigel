@@ -4,19 +4,33 @@ Read this first at the start of every Rigel session. Newest entry on top.
 
 ---
 
-## Voice: fast routes and a stop word (2026-12-25, branch claude/project-thread-ryppf7, PR 16, from main 50878fd)
+## Street level, cockpit and full zoom on the globe (2026-12-25, in review)
 
-- DONE: `desktop/src/voiceRoutes.js`. Whole-sentence routes run before the brain, in `sendChat` (`api.js`), for typed and spoken input: stop ("stop", "wait", "be quiet", "that's enough", optional "Rigel,"), time, date. These turns never reach the sidecar, so they are not in the saved chat history.
-- DONE: stop word. Settings > Voice records it in three takes (mockup `docs/mockups/voice/stop-word-enroll-v1.html`, approved by Tony 2026-12-25), saved as `~/.rigel/stopword.rpw`. `listener.rs` runs a second rustpotter detector only while Rigel speaks; a hit calls `tts::cut_speech` and starts no recording. A running listener picks up a new or cleared stop word by itself. With none trained, the listener behaves as before.
-- VERIFIED (Linux container, not the Mac): the desktop crate compiles and `cargo test --lib voice::` passes (33, 6 ignored); desktop vitest 161 pass; `vite build` passes. No test covers the detector hearing a real stop word.
-- SEEN ONCE: 1 of 156 desktop tests failed in one run and passed in the next 17; the output was not kept, so the test is unknown.
-- NOT VERIFIED: anything on the Mac.
-- NEXT, on the Mac: (1) build and install the branch; (2) record a stop word; (3) say it during a long reply, and check it cuts off; (4) let Rigel talk without interrupting, and check it never cuts itself off; (5) the mid-sentence pause check in `docs/features/voice-pipeline.md`.
-- The end-of-speech wait is still 1.2 s. Shortening it was an idea, not agreed.
+Branch `claude/project-thread-3zokrm`, from main at 50878fd (rigel PRs #14 and #15 are merged). Covers what Tony's voice test missed.
+
+**Done**
+- Street level, cockpit view, "zoom in as far as you can go", and the misheard wordings from the Mac's log are matched in `sidecar/globe_intents.py`. Phrases and limits: `docs/features/gods-eye-view.md`.
+- `sidecar/street_level.py` (new) finds the nearest free street-level photo.
+- An open globe window now gets each view as a message (`globe_show_view` in `globe_link.rs`), not a link. Both the sidecar and the desktop app changed, so the app must be rebuilt.
+- A globe request can no longer leave a menu-click approval behind (`brain.respond_with_tools`).
+
+**Verified (cloud container)**
+- Real photo lookups: Atlanta, Paris, Times Square, Denver, Tokyo, London and San Francisco each had one within 200 m; the mid-Atlantic had none.
+- Tony's phrases through the real bridge, then the resulting views in the real globe app in headless Chromium with one stand-in plane: street level, leaving it, cockpit, leaving it, street level from the cockpit, whole earth.
+- Rigel's own window code in a cut-down Tauri app on Linux: a new window opens on the photo, and an open one moves by message.
+- Tests: sidecar 436 passed, 62 failed, all `ModuleNotFoundError: toolbox_approvals` (lives in the ToolBox repo); desktop vitest 142 passed; `vite build` passes.
+
+**Not verified**
+- Anything on the Mac, by voice, or with a real live plane. Place lookup and quakes were stand-ins or blocked here.
+
+**Next**
+1. On the Mac: rebuild from this branch, quit `/Applications/Rigel.app`, and repeat Tony's phrases by voice.
+2. Tony hasn't answered: should "show me flights over X" move an open globe when the globe isn't named? Left as it was.
+3. The cockpit shows the globe's instruments and two panels. Hiding the panels would need a change to God's Eye View.
 
 ---
 
-## Rigel can use all of God's Eye View, and "show those on the globe" works (2026-12-24, in review)
+## Rigel can use all of God's Eye View, and "show those on the globe" works (2026-12-24, merged 2026-12-25)
 
 Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floating-windows` (PR #14). Tony approved mockup v2 (`gods-eye-view-floating-windows-v2.html`, in the vault's `Projects/rigel/Mockups/`): result cards beside the globe, for any result with a location.
 

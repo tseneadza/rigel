@@ -289,7 +289,7 @@ def _call_bridge(tool: str, arguments: dict[str, Any], base: str | None = None) 
 
 _LAST: dict[str, Any] | None = None
 _VIEW: dict[str, Any] | None = None   # the view last put on the globe
-_TOPIC = False                        # the previous turn was about the globe
+_TOPIC = 0                            # turns for which "those" can still mean the globe
 
 
 def current_view() -> dict[str, Any] | None:
@@ -357,13 +357,15 @@ def last() -> dict[str, Any] | None:
 
 
 def in_conversation() -> bool:
-    """Whether the last thing Rigel was asked was about the globe."""
-    return _TOPIC
+    """Whether the globe is what Rigel and Tony were just talking about."""
+    return _TOPIC > 0
 
 
-def set_topic(globe: bool) -> None:
+def set_topic(globe: bool | None) -> None:
+    """True after a globe turn, False after one about something else, None
+    after one that did nothing: a request Rigel missed doesn't end the subject."""
     global _TOPIC
-    _TOPIC = globe
+    _TOPIC = 2 if globe else 0 if globe is False else max(0, _TOPIC - 1)
 
 
 def forget() -> None:
@@ -514,7 +516,12 @@ def open_command(url: str | None = None) -> dict[str, Any]:
     """The command that makes the desktop open the globe window, on ``url``
     when it is the globe's own address (never anywhere else)."""
     own = isinstance(url, str) and url.startswith(api_base().rstrip("/") + "/")
-    return {"action": "open_globe", "args": {"url": url} if own else {}}
+    if not own:
+        return {"action": "open_globe", "args": {}}
+    # An open window is given the view itself: a link can't enter the cockpit,
+    # and following one while in it doesn't move the globe.
+    view = current_view()
+    return {"action": "open_globe", "args": {"url": url, **({"view": view} if view else {})}}
 
 
 # ── cards ──────────────────────────────────────────────────────────────────

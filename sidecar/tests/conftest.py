@@ -11,4 +11,4 @@ def no_real_globe(monkeypatch, tmp_path):
     monkeypatch.setattr(gods_eye, "_CATALOG", None)
     monkeypatch.setattr(gods_eye, "_LAST", None)
     monkeypatch.setattr(gods_eye, "_VIEW", None)
-    monkeypatch.setattr(gods_eye, "_TOPIC", False)
+    monkeypatch.setattr(gods_eye, "_TOPIC", 0)

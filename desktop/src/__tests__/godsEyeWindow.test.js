@@ -78,6 +78,32 @@ describe("openGlobeWindow", () => {
   });
 });
 
+describe("a view from a tool", () => {
+  const cockpit = { layers: ["flights"], follow: { kind: "aircraft", id: "ad479d", cockpit: true } };
+  beforeEach(() => {
+    h.open = null;
+    h.error = null;
+    h.created.length = 0;
+    h.invoke.mockClear();
+    window.__TAURI_INTERNALS__ = {};
+  });
+  afterEach(() => delete window.__TAURI_INTERNALS__);
+
+  it("goes to an open window as a view, not a link", async () => {
+    h.open = { unminimize: vi.fn(async () => {}), setFocus: vi.fn(async () => {}) };
+    await openGlobeWindow(VIEW, cockpit);
+    expect(h.invoke.mock.calls).toEqual([["globe_show_view", { view: cockpit }]]);
+  });
+
+  it("enters the cockpit in a new window too, and otherwise lets the link do it", async () => {
+    await openGlobeWindow(VIEW, cockpit);
+    expect(h.invoke).toHaveBeenCalledWith("globe_show_view", { view: cockpit });
+    h.invoke.mockClear();
+    await openGlobeWindow(VIEW, { layers: [], follow: null });
+    expect(h.invoke).not.toHaveBeenCalled();
+  });
+});
+
 describe("bareGlobe", () => {
   it("asks for the globe without panels or voice controls, once", () => {
     expect(bareGlobe()).toBe("http://localhost:4173/?embed=1");

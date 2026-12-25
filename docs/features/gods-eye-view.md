@@ -20,7 +20,9 @@ result there, or say "show me those on the globe" afterwards.
 | Cameras and traffic | "traffic cameras in Austin", "license plate readers near Decatur", "how's the traffic in Atlanta" |
 | Overviews | "situation brief for Seattle", "military activity around Taiwan", "GPS jamming near Kaliningrad" |
 | Space and imagery | "recent rocket launches", "latest satellite image of Dubai" |
-| Moving the globe | "take me to Tokyo on the globe", "move the globe to Paris", "zoom the globe in", "reset the globe" |
+| Moving the globe | "take me to Tokyo on the globe", "move the globe to Paris", "zoom the globe in", "zoom in as far as you can go", "reset the globe" |
+| Street level | "take me to street level", "street view of the Eiffel Tower", "show me Paris at street level", "exit street view" |
+| Cockpit | "give me a cockpit view of that plane", "cockpit view of flight FFT3457", "get out of the cockpit", "stop following it" |
 | Layers | "turn on the flights layer", "show ships on the globe", "turn off all the layers on the globe" |
 | Look | "switch the globe to night vision" (or thermal, retro, noir, anime, normal, street map, satellite) |
 
@@ -30,18 +32,33 @@ result there, or say "show me those on the globe" afterwards.
   `get_terrain_height`, `get_map_features`, `get_bhote_koshi_flood`. `get_fire_perimeters` is only used in code when active
   fires can't be read.
 - Finer choices on the other tools: altitude limits, magnitude limits, grouping by country or type, coordinates.
-- Drawing pins, arrows or routes, cockpit view, street-level photos, and camera heading or tilt.
+- Drawing pins, arrows or routes, and camera heading or tilt.
 - Questions with two parts, a time other than now, or "near me".
 
 ## The window
 
 Rigel opens the globe's bare view (`?embed=1`): only the globe, with no panels, HUD or voice controls. Press V in the window for the
-controls, and V again to hide them.
+controls, and V again to hide them. The globe's cockpit view brings its own instruments and two small panels, also in the bare view.
+
+A window that is already open is given each new view as a message (`globe_show_view`), not a link: a link can't enter the
+cockpit, and one followed while in it doesn't move the globe. The globe also stays in the cockpit when asked to follow the plane
+it already follows, so Rigel ends the following first.
+
+## Street level and zoom
+
+- The globe opens a photo only within 50 m of a point. `sidecar/street_level.py` finds the nearest one first, in Panoramax (up to
+  1 km) and KartaView (up to 500 m). Both are free, need no key and receive only coordinates. Coverage is uneven and some photos
+  are years old; Rigel says how far away the photo is and which source it's from.
+- With no place named, it uses where the globe is looking. Rigel asks for a place if the globe is zoomed out past 1,000 km.
+- Google Street View covers more, but needs a billed Google key in the globe's settings. Rigel doesn't use it.
+- "All the way in" stops 300 m above the ground. While the globe follows something it sets its own distance, so zoom says to stop
+  following first.
 
 ## Follow-ups
 
 Right after a globe request, "show me their positions", "where are they" or "put them on the map" shows the last results on the globe.
-After another subject, name the globe: "show me those on the globe". Requests that are only about the globe never use ToolBox.
+A request Rigel misses doesn't end the subject; one that uses another tool does. After another subject, name the globe: "show me those on the globe". Requests that are only about the globe never use ToolBox,
+and never fall back to clicking a menu item in another app.
 
 ## How far "near" reaches
 
