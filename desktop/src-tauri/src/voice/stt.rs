@@ -14,7 +14,25 @@ const MODEL_FILE: &str = "ggml-base.en.bin";
 
 /// Whisper's initial prompt: spells these names the way we want them in the
 /// transcript. Names here are the ones the model gets wrong most often.
-const VOCAB_PROMPT: &str = "Rigel, ToolBox, Codehome, Obsidian, scratch.txt, Tony Seneadza.";
+const VOCAB_PROMPT: &str = "Rigel, ToolBox, Codehome, Obsidian, scratch.txt, Tony Seneadza, \
+God's Eye View, globe, cockpit view, street level, quakes.";
+
+/// True when a transcript is the hint above read back. Whisper can do that
+/// over noise. Three terms in the hint's own order: one or two ("globe",
+/// "cockpit view") can be a real request.
+fn echoes_hint(text: &str) -> bool {
+    fn words(s: &str) -> String {
+        s.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric() && c != '\'' && c != '.')
+            .map(|w| w.trim_matches('.'))
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+    let said = format!(" {} ", words(text));
+    format!(" {} ", words(VOCAB_PROMPT)).contains(&said)
+        && VOCAB_PROMPT.split(", ").filter(|t| said.contains(&format!(" {} ", words(t)))).count() >= 3
+}
 
 /// Known mishearings of our own terms, corrected after transcription. Exact
 /// whole-word matches only, so ordinary words are never touched.
@@ -197,7 +215,7 @@ pub fn transcribe(samples: &[f32], sample_rate: u32, channels: u16) -> Result<St
         text,
         max_no_speech
     );
-    if !looks_like_speech(&text) {
+    if !looks_like_speech(&text) || echoes_hint(&text) {
         return Ok(String::new());
     }
     Ok(text)
@@ -233,7 +251,22 @@ fn looks_like_speech(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{fix_terms, looks_like_speech};
+    use super::{echoes_hint, fix_terms, looks_like_speech, VOCAB_PROMPT};
+
+    #[test]
+    fn drops_the_hint_read_back() {
+        for s in [VOCAB_PROMPT, "Rigel, ToolBox, Codehome.", "God's Eye View, globe, cockpit view", "globe, cockpit view, street level."] {
+            assert!(echoes_hint(s), "{s:?} should be dropped");
+        }
+    }
+
+    #[test]
+    fn keeps_requests_that_use_hint_words() {
+        for s in ["Rigel.", "Globe.", "Cockpit view.", "Street level, quakes.", "God's Eye View, globe.",
+                  "Show me the cockpit view on the globe in God's Eye View.", "Quakes, globe, cockpit view."] {
+            assert!(!echoes_hint(s), "{s:?} should be kept");
+        }
+    }
 
     #[test]
     fn fixes_known_mishearings_of_our_terms() {

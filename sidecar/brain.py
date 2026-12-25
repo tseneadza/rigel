@@ -268,6 +268,9 @@ def _gods_eye_answer(text: str) -> dict | None:
     return globe_intents.answer(text)
 
 
+NO_ANSWER = "Sorry, I didn't come up with an answer to that. Could you say it another way?"
+
+
 def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict | None,
                        history: list[dict] | None = None) -> dict:
     """``respond()`` plus ToolBox tool use. Returns ``{reply, commands,
@@ -277,7 +280,7 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
     Ollama model can't do tool calls), or 'disabled'. Rigel's own
     deterministic answers and command intents behave exactly as in
     ``respond()``."""
-    from sidecar import globe_intents, gods_eye, tool_brain
+    from sidecar import globe_intents, gods_eye, small_talk, tool_brain
     from sidecar.toolbox_client import ToolBoxUnavailable
 
     text = text.strip()
@@ -302,6 +305,10 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
     if running_apps_reply is not None:
         gods_eye.set_topic(False)
         return {**out, "reply": running_apps_reply}
+
+    if small_talk.is_small_talk(text):
+        reply, _ = _respond_via_provider(text, llm_config, small_talk.INSTRUCTIONS, history)
+        return {**out, "reply": tool_brain.without_plumbing(reply) or NO_ANSWER}
 
     enabled = toolbox_config.get("enabled", True)
     supported = provider == "claude" or (
@@ -351,6 +358,7 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
     if reply is None:
         extra = TOOLBOX_OFFLINE_NOTE if out["toolbox"]["state"] == "offline" else ""
         reply, commands = _respond_via_provider(text, llm_config, extra, history)
+        reply = tool_brain.without_plumbing(reply, text) or NO_ANSWER
 
     # Menu-action fallback only when ToolBox didn't already handle the turn:
     # after a tool answered, a fuzzy menu note ("could be File > New File…")

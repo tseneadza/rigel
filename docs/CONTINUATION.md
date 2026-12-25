@@ -5,6 +5,16 @@ Read this first at the start of every Rigel session. Newest entry on top.
 ---
 
 ## Rigel's orb on the globe, with click to talk (2026-12-25, not yet run on the Mac)
+## Voice: smoother back-and-forth (2026-12-25, on top of PR 16 at 898ac3f, not pushed)
+
+- DONE: small talk without the tool instructions, model kept loaded 30 minutes, a spoken "One moment." after 3.5 s, a local-model timing log, globe words in the speech hint. Details and measurements: `docs/features/voice-pipeline.md`, "Keeping a Conversation Moving".
+- DONE: raw JSON and tool-call text no longer reach the user, and a result claimed after every tool call failed is replaced with a plain failure (`sidecar/tests/test_plain_replies.py`, real examples).
+- VERIFIED (Linux container): `cargo test --lib voice::` 35 passed, 6 ignored; desktop vitest 166 passed; `vite build` passes; sidecar 435 passed, 62 failed, all 62 because `toolbox_approvals` is not installed there (the same 62 fail without this work).
+- NOT FIXED: requests that need a tool are as slow as before with the local model.
+- NOT VERIFIED: how much faster small talk is with the real model, and whether the longer speech hint helps or leaks into transcripts.
+- NEXT: read `brain-timing.log` after a few tool requests. If most of the time goes on reading, shorten the tool instructions. Follow-ups without the wake phrase need Tony's OK on a mockup first.
+
+## Voice: fast routes and a stop word (2026-12-25, branch claude/project-thread-ryppf7, PR 16, from main 50878fd)
 
 Tony asked to see the orb while the globe window is in front, and to talk to Rigel from there. He approved the mockup (`orb-on-globe-v1.html`, vault `Projects/rigel/Mockups/`) with one change: a click on the orb listens without the wake phrase. Built on top of PR #17 and the exit fix below.
 

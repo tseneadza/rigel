@@ -96,7 +96,7 @@ def test_model_without_tools_is_unsupported(monkeypatch):
             return {"capabilities": ["completion"]}
         return {"message": {"content": json.dumps({"reply": "hi", "commands": []})}}
     monkeypatch.setattr(llm_providers, "_ollama_request", fake)
-    out = brain.respond_with_tools("hello", LLM, {"enabled": True})
+    out = brain.respond_with_tools("check my disk", LLM, {"enabled": True})
     assert out["toolbox"]["state"] == "unsupported"
     assert out["reply"] == "hi"
 

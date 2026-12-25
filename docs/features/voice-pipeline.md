@@ -179,6 +179,17 @@ Settings > Voice has a play button for each of the three takes behind the wake w
   listening is on (Settings handles this by design order, not by lock).
 - The permission-denied state has no dedicated UI yet.
 
+## Keeping a Conversation Moving
+Measured from Tony's Mac log, 2026-12-25 (52 spoken replies): speech-to-text took about 1 s; the reply took a median of 5 s and over a minute for the slowest tenth.
+
+- **Small talk skips the tools** (`sidecar/small_talk.py`). Greetings, thanks and "how are you" go to the plain brain, without the tool instructions. Every sentence has to be small talk; anything else takes the usual path.
+- **The local model stays loaded** for 30 minutes after each request (`DEFAULT_KEEP_ALIVE`; `OLLAMA_KEEP_ALIVE` overrides it). Ollama's own default is 5 minutes.
+- **No raw tool text** (`without_plumbing` in `sidecar/tool_brain.py`). JSON and talk about tool calls are removed from replies, unless the user asked about JSON or code. If every tool call failed and the reply claims a result anyway, Rigel says it didn't work.
+- **"One moment."** is spoken once if a spoken request has had no answer after 3.5 s, unless an approval question is waiting.
+- **`~/Library/Logs/com.tonyseneadza.rigel/brain-timing.log`** records load, read and write times for each local-model call. Counts and seconds only.
+- **The 1.2 s silence wait stays.** In nine saved recordings, pauses inside a sentence reached 1.13 s, so a shorter wait would cut Tony off.
+- **Speech hint** (`VOCAB_PROMPT` in `stt.rs`) includes the globe words. A transcript that only repeats three or more hint terms in the hint's order is dropped.
+
 ## Future Enhancements
 - Multi-word phrases / more enrollment samples for robustness.
 - Barge-in (interrupt Rigel mid-sentence).

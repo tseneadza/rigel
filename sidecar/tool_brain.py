@@ -610,7 +610,8 @@ def _ollama_loop(text: str, model: str, host: str, runner: _Runner, max_steps: i
     used = 0
     for _ in range(max_steps + 2):
         tools = runner.tools() if used < max_steps else [RESPOND_TOOL]
-        body = {"model": model, "stream": False, "messages": messages, "tools": [_ollama_tool(t) for t in tools]}
+        body = {"model": model, "stream": False, "messages": messages, "tools": [_ollama_tool(t) for t in tools],
+                "keep_alive": llm_providers.keep_alive()}
         try:
             result = llm_providers._ollama_request(host, "/api/chat", body, timeout=60.0)
         except (urllib.error.URLError, TimeoutError) as e:
@@ -683,7 +684,7 @@ def respond(text: str, llm_config: dict, toolbox_config: dict,
     except ToolBoxUnavailable as e:
         e.steps = runner.steps  # type: ignore[attr-defined]
         raise
-    reply = _sanitize_reply(reply, commands, runner.steps)
+    reply = _sanitize_reply(reply, commands, runner.steps, asked=text)
     if runner.open_globe:
         commands = [*commands, gods_eye.open_command(runner.globe_url)]
     if cards is not None:
@@ -703,7 +704,51 @@ _CLAIMED_ACTION = re.compile(
     r"\bI(?:'ve| have)? (?:called|run|ran|executed|deleted|sent|created|moved|checked)\b|\b[\w-]+\.[\w.]+ with\b", re.I)
 
 
-def _sanitize_reply(reply: str, commands: list[dict], steps: list[ToolStep]) -> str:
+# How a small model talks about calling tools instead of answering. Only that:
+# "the ToolBox can't reach that folder" is a real answer and stays.
+_PLUMBING = re.compile(
+    r"\b(?:toolbox_(?:call|need)|gods_eye_\w+)\b|\bfunction call\b|\btool (?:call|execution)\b|\bJSON (?:response|object)\b|"
+    r"\b(?:tools?|toolbox)\b[^.!?]*\bmatch(?:es)? the (?:intent|request)\b|\bcall the tool\b|\bcorrected call\b|"
+    r"\bpass(?:ing)? the arguments\b|\bwith (?:the )?arguments\b", re.I)
+_ASKED_FOR_JSON = re.compile(r"\bjson\b|\bcode\b", re.I)
+_ADMITS_FAILURE = re.compile(
+    r"\b(?:no|not|unable|fail(?:s|ed|ure)?|errors?|problem|trouble|unavailable|offline|blocked|denied|refused|cannot)\b|n['\u2019]t\b", re.I)
+FAILED_REPLY = "I tried, but that didn't work, so I don't have an answer for you. The details are in the chat."
+
+
+def _drop_json(text: str) -> str:
+    """The text without any JSON objects, or lists of them, written into it."""
+    out, i, decoder = [], 0, json.JSONDecoder()
+    while i < len(text):
+        if text[i] in "{[":
+            try:
+                data, end = decoder.raw_decode(text, i)
+            except ValueError:
+                pass
+            else:
+                if isinstance(data, dict) or (isinstance(data, list) and data and isinstance(data[0], dict)):
+                    i = end
+                    continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
+def without_plumbing(reply: str, asked: str = "") -> str:
+    """The reply without raw JSON or talk about tool calls; "" if that is all
+    it was. Live (llama3.1:8b, 2026-12-25): the answer to "Tell me the weather
+    in Paris" was tool text followed by {"map": "Rain with thunderstorms..."}."""
+    if _ASKED_FOR_JSON.search(asked):
+        return (reply or "").strip()
+    text = _drop_json(reply or "")
+    if text == reply and not _PLUMBING.search(text):
+        return text.strip()     # nothing to remove: keep its line breaks
+    # A full stop inside a tool name ("weatherapi.get_alerts") ends no sentence.
+    kept = [s for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip(" `\"'.,:") and not _PLUMBING.search(s)]
+    return " ".join(s.strip() for s in kept).replace("```json", "").replace("```", "").strip()
+
+
+def _sanitize_reply(reply: str, commands: list[dict], steps: list[ToolStep], asked: str = "") -> str:
     """Guard the spoken reply against small-model leaks (live, llama3.1:8b:
     'respond(commands=[...])' in the text, and 'waiting on your approval'
     for a ToolBox call that had already run). Drops leaked tool-call text;
@@ -716,7 +761,13 @@ def _sanitize_reply(reply: str, commands: list[dict], steps: list[ToolStep]) -> 
     cleaned = " ".join(
         sent for sent in re.split(r"(?<=[.!?])\s+", cleaned) if not _LOOSEN_SAFETY.search(sent)
     ).strip()
+    cleaned = without_plumbing(cleaned, asked)
     calls = [s for s in steps if s.kind == "call"]
+    # Every call failed, so anything stated as a result is made up (live,
+    # 2026-12-25: "listed 2 aircraft"). A question back to the user is fine.
+    if calls and all(s.status == "error" for s in calls) and not commands:
+        if not cleaned or not (_ADMITS_FAILURE.search(cleaned) or cleaned.endswith("?")):
+            return FAILED_REPLY
     # With no command there is nothing to approve: a ToolBox call has already
     # had its answer by now (live 2026-12-25: "waiting for approval to open a
     # visual HTML report", when nothing had been asked for).
@@ -745,4 +796,4 @@ def _step_sentence(s: ToolStep) -> str:
         return f"I didn't run {name}, since it wasn't approved."
     if s.status == "expired":
         return f"{name} wasn't run: the server stopped waiting for your answer."
-    return f"{name} failed" + (f": {s.detail}" if s.detail else ".")
+    return "Part of that failed. The details are in the chat."

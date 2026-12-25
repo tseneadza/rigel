@@ -81,20 +81,22 @@ async def _lifespan(_app: FastAPI):
 app = FastAPI(title="Rigel Sidecar", version="0.1.0", lifespan=_lifespan)
 
 
-def _setup_approval_audit_log() -> None:
-    """Approval decisions go to their own file, so every approve, decline or
-    expiry can be traced to how it was given (click, voice or typed)."""
+def _setup_log_file(logger_name: str, filename: str) -> None:
     log_dir = Path.home() / "Library" / "Logs" / "com.tonyseneadza.rigel"
     log_dir.mkdir(parents=True, exist_ok=True)
-    audit = logging.getLogger("rigel.approvals")
-    if not any(isinstance(h, logging.FileHandler) for h in audit.handlers):
-        handler = logging.FileHandler(log_dir / "approvals.log", encoding="utf-8")
+    log = logging.getLogger(logger_name)
+    if not any(isinstance(h, logging.FileHandler) for h in log.handlers):
+        handler = logging.FileHandler(log_dir / filename, encoding="utf-8")
         handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
-        audit.addHandler(handler)
-    audit.setLevel(logging.INFO)
+        log.addHandler(handler)
+    log.setLevel(logging.INFO)
 
 
-_setup_approval_audit_log()
+# Approval decisions, so every approve, decline or expiry can be traced to how
+# it was given (click, voice or typed).
+_setup_log_file("rigel.approvals", "approvals.log")
+# How long the local model took to load, read and write each reply. No text.
+_setup_log_file("rigel.timing", "brain-timing.log")
 
 app.add_middleware(
     CORSMiddleware,

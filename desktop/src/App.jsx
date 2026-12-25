@@ -55,6 +55,10 @@ const TOOLBOX_STATUS_POLL_MS = 20000;
 // How many times to listen again for a spoken answer after a listen ends
 // with nothing usable (a cough, a click, silence), before "click to answer".
 const MAX_RELISTENS = 2; // re-listens after the first listen: 3 empty listens in total
+// Said once when a spoken request is still unanswered after this long. Quick
+// answers take up to about 3 seconds and should not be talked over.
+const WAIT_SPOKEN = "One moment.";
+const WAIT_SPOKEN_AFTER_MS = 3500;
 
 // Fallback only — used before orbConfig has loaded from the sidecar; the
 // real minimized size comes from orbConfig.min_diameter_px (Settings → Orb).
@@ -94,6 +98,7 @@ export default function App() {
   // a typed send finishing would otherwise un-guard the voice flow mid-way.
   const typedBusyRef = useRef(false);
   const voiceBusyRef = useRef(false);
+  const saidWaitRef = useRef(false); // said "One moment", still waiting for the reply
   const isBusy = () => typedBusyRef.current || voiceBusyRef.current;
 
   // ToolBox: approvals a server is waiting on (only possible while a /chat
@@ -207,6 +212,9 @@ export default function App() {
         trackApprovalListening(payload.state);
         trackClickToTalk(payload.state);
         if (payload.state === "idle" && isBusy()) return;
+        // Still working while saying "One moment": showing "speaking" would
+        // pop the shrunken window back open for a second.
+        if (payload.state === "speaking" && saidWaitRef.current && approvalsRef.current.length === 0) return;
         setOrbState(payload.state);
       }),
     []
@@ -248,12 +256,21 @@ export default function App() {
         voiceBusyRef.current = true;
         setOrbState("thinking");
         setChatsInFlight((n) => n + 1);
+        // A slow reply is otherwise silence. Never over an approval question.
+        const waiting = setTimeout(() => {
+          if (approvalsRef.current.length > 0) return;
+          saidWaitRef.current = true;
+          speak(WAIT_SPOKEN, voiceConfigRef.current.tts_voice).catch(() => {});
+        }, WAIT_SPOKEN_AFTER_MS);
         try {
           const res = await sendChat(text);
+          clearTimeout(waiting);
           handleExchange(text, res, "voice");
         } catch (err) {
+          clearTimeout(waiting);
           handleExchange(text, { reply: `⚠ Rigel is offline (${err.message}).`, commands: [] }, "voice");
         } finally {
+          saidWaitRef.current = false;
           voiceBusyRef.current = false;
           setChatsInFlight((n) => n - 1);
         }
