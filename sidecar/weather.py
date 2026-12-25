@@ -13,8 +13,9 @@ import re
 import time
 import unicodedata
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sidecar import capitals
 
@@ -30,9 +31,9 @@ _HOURS = {"morning": (6, 12), "afternoon": (12, 18), "evening": (18, 24), "night
 
 @dataclass(frozen=True)
 class Ask:
-    kind: str                 # 'weather' | 'temperature' | 'rain' | 'snow'
+    kind: str                 # 'weather' | 'temperature' | 'rain' | 'snow' | 'time'
     place: str | None
-    when: str = "now"         # 'now' | 'today' | 'tomorrow' | a weekday | 'weekend' | 'week'
+    when: str = "now"         # 'now' | 'today' | 'tomorrow' | a weekday | 'weekend' | 'week' | 'next'
     part: str | None = None   # a key of _HOURS
     celsius: bool = False
 
@@ -41,6 +42,8 @@ class Ask:
 
 _LEAD = re.compile(
     r"^(?:(?:hey|hi|hello|ok|okay|so|and|please|now)\s+)*(?:(?:rigel|regal|rigal)\s+)?(?:please\s+)?"
+    r"(?:i(?:'d| would) like you to |i want you to )?"
+    r"(?:use (?:the )?tool ?box (?:to |and )(?=tell|show|give|get|check|look|find))?"
     r"(?:(?:can|could|would|will) you (?:please )?(?=tell|show|give|get|check|look)|i(?:'d| would) like to know |do you know |i want to know )?", re.I)
 _WHEN = re.compile(
     r"\b(?:(?P<now>right now|at the moment|currently|now)|(?P<tonight>tonight)|"
@@ -76,6 +79,13 @@ _PATTERNS = (
     ("snow", rf"(?:is it|will it be|will it|is it going to|is it gonna|does it look like) (?:snow|snowing){_IN}"),
     ("snow", rf"(?:is there|will there be|is there going to be)(?: any)? snow{_IN}"),
 )
+# "you're going to rain" is how speech-to-text hears "it's going to rain".
+_IT_WILL = r"(?:it(?:'s| is| will|'ll)|you(?:'re| are)|is it|will it)(?: going to| gonna)?(?: be)?"
+_NEXT = re.compile(
+    rf"(?:when(?:'s| is)? |(?:tell me|find out|check|what is|what's) (?:when )?)?(?:the )?"
+    rf"(?:next (?:time )?(?:that )?{_IT_WILL} (?P<a>rain|snow)(?:ing)?|(?<=when ){_IT_WILL} (?:next )?(?P<b>rain|snow)(?:ing)?(?: next| again)?)"
+    rf"{_IN}(?: next| again)?", re.I)
+_TIME = re.compile(rf"(?:(?:tell me|check) )?(?:what time is it|what time it is|what(?:'s| is) the time|the time){_IN}", re.I)
 _COMPILED = tuple((kind, re.compile(pattern, re.I)) for kind, pattern in _PATTERNS)
 
 # Said instead of a place: Rigel doesn't know where "here" is, so he asks.
@@ -119,7 +129,8 @@ def _take_when(text: str) -> tuple[str, dict[str, Any]] | None:
         when = {"when": m["day"].lower(), "part": (m["dpart"] or "").lower() or None}
     else:
         when = {"when": "weekend" if m["weekend"] else "week"}
-    return " ".join((text[:m.start()] + " " + text[m.end():]).split()), when
+    before = re.sub(r"\b(?:for|on|by)\s*$", "", text[:m.start()], flags=re.I)     # "for tomorrow"
+    return " ".join((before + " " + text[m.end():]).split()), when
 
 
 def _place(said: str | None) -> str | None:
@@ -132,9 +143,21 @@ def _place(said: str | None) -> str | None:
     return said if _PLACE.match(said) and not _NOT_A_PLACE.match(said) else None
 
 
+def _where(said: str | None) -> tuple[str | None, bool]:
+    """(place, whether the words were understood). No place means Rigel has to ask."""
+    said = (said or "").strip()
+    if not said or _NOWHERE.match(said):
+        return None, True
+    if _BACK.match(said):
+        return (_LAST[1].place if _recent() else None), True
+    place = _place(said)
+    return place, place is not None
+
+
 def parse(text: str) -> Ask | None:
     """What a weather question asks for. None for anything that isn't clearly one."""
-    text = _LEAD.sub("", _tidy(text), count=1)
+    text = re.sub(r" use (?:the )?tool ?box to (?:answer|find out|check)$", "", _tidy(text), flags=re.I)
+    text = _LEAD.sub("", text, count=1)
     if _NOT_HERE.search(text):
         return None
     celsius = any(m["c"] for m in _UNITS.finditer(text))
@@ -144,15 +167,17 @@ def parse(text: str) -> Ask | None:
     rest, when = taken
     rest = re.sub(r" (?:outside|outdoors)$", "", rest, flags=re.I)
     rest = re.sub(r"(?<! in) there$", " in there", rest, flags=re.I)
+    if m := _NEXT.fullmatch(rest):
+        place, understood = _where(m["place"])
+        return Ask((m["a"] or m["b"]).lower(), place, "next") if understood and not when else None
+    if m := _TIME.fullmatch(rest):
+        place, understood = _where(m["place"])
+        return Ask("time", place) if understood and place and when.get("when", "now") == "now" else None
     for kind, pattern in _COMPILED:
         if not (m := pattern.fullmatch(rest)):
             continue
-        said = (m["place"] or "").strip()
-        if not said or _NOWHERE.match(said):
-            place = None
-        elif _BACK.match(said):
-            place = _LAST[1].place if _recent() else None
-        elif (place := _place(said)) is None:
+        place, understood = _where(m["place"])
+        if not understood:
             continue
         # "Will it rain in Paris?" is about the rest of the day, not this minute.
         if not when and re.match(r"(?:will|is it (?:going to|gonna)|is there going to|what's the chance|what is the chance|does|do i|should i)",
@@ -189,6 +214,8 @@ def _follow_up(text: str) -> tuple[Ask, bool] | None:
     if taken is None:
         return None
     rest, when = taken
+    if when and last.kind == "time":
+        return None
     rest = re.sub(r"^(?:in|for|at|near)\b ?", "", rest, flags=re.I)
     if not rest:
         return (replace(last, **{"part": None, **when}), False) if when and last.place else None
@@ -237,9 +264,23 @@ def _sky(row: dict[str, Any]) -> str:
     return str(row["condition"]["text"]).strip().lower()
 
 
+_ADJECTIVES = ("sunny", "clear", "partly cloudy", "cloudy", "overcast")
+
+
+def _and_sky(sky: str) -> str:
+    return f" and {sky}" if sky in _ADJECTIVES else f", with {sky}"
+
+
+def _expect(sky: str) -> str:
+    return f"it should be {sky}" if sky in _ADJECTIVES else f"expect {sky}"
+
+
+def _likely(chance: float) -> str:
+    return "Probably" if chance >= 60 else "Maybe" if chance >= 30 else "Probably not"
+
+
 def _odds(chance: float, what: str, where: str) -> str:
-    likely = "Probably" if chance >= 60 else "Maybe" if chance >= 30 else "Probably not"
-    return f"{likely}. There's a {round(chance)}% chance of {what} {where}."
+    return f"{_likely(chance)}. There's a {round(chance)}% chance of {what} {where}."
 
 
 def _now_reply(ask: Ask, place: str, now: dict[str, Any]) -> str:
@@ -248,9 +289,9 @@ def _now_reply(ask: Ask, place: str, now: dict[str, Any]) -> str:
         words = r"rain|drizzle|shower|thunder" if ask.kind == "rain" else r"snow|sleet|blizzard|ice pellets"
         # "Patchy rain nearby" is not rain here.
         yes = re.search(words, sky) and "nearby" not in sky and "possible" not in sky
-        return f"{'Yes' if yes else 'Not right now'}. In {place} it's {temp}, with {sky}."
+        return f"{'Yes' if yes else 'Not right now'}. In {place} it's {temp}{_and_sky(sky)}."
     feels = _deg(now, "feelslike", ask.celsius)
-    return f"In {place} it's {temp}, with {sky}." + (f" It feels like {feels}." if feels != temp else "")
+    return f"In {place} it's {temp}{_and_sky(sky)}." + (f" It feels like {feels}." if feels != temp else "")
 
 
 def _day_name(ask: Ask) -> str:
@@ -299,9 +340,9 @@ def _day_reply(ask: Ask, place: str, day: dict[str, Any], local_time: str) -> st
         low, high = _deg(temps[0], "temp", ask.celsius), _deg(temps[-1], "temp", ask.celsius)
         sky = _sky(hours[len(hours) // 2])
         span = low if low == high else f"between {low} and {high}"
-        reply = f"In {place} {when}, expect {sky}, {span}."
+        reply = f"In {place} {when}, {_expect(sky)}, {span}."
     else:
-        reply = (f"In {place} {when}, expect {_sky(total)}, with a high of {_deg(total, 'maxtemp', ask.celsius)} "
+        reply = (f"In {place} {when}, {_expect(_sky(total))}, with a high of {_deg(total, 'maxtemp', ask.celsius)} "
                  f"and a low of {_deg(total, 'mintemp', ask.celsius)}.")
     return reply + (f" There's a {round(chance)}% chance of {what}." if chance >= 30 else "")
 
@@ -310,10 +351,14 @@ def _several_reply(ask: Ask, place: str, days: list[dict[str, Any]]) -> str:
     named = [(date.fromisoformat(d["date"]).strftime("%A"), d["day"]) for d in days]
     if ask.kind in ("rain", "snow"):
         rated = [(name, float(d[f"daily_chance_of_{ask.kind}"])) for name, d in named]
-        likely = [f"{name} {round(c)}%" for name, c in rated if c >= 30]
-        if not likely:
-            return f"Probably not. No day has more than a {round(max(c for _, c in rated))}% chance of {ask.kind} in {place}."
-        return f"Chance of {ask.kind} in {place}: {', '.join(likely)}."
+        most = max(c for _, c in rated)
+        shown = rated if len(rated) <= 2 else [(name, c) for name, c in rated if c >= 30]
+        if not shown:
+            return f"Probably not. No day has more than a {round(most)}% chance of {ask.kind} in {place}."
+        parts = [f"{round(c)}% on {name}" for name, c in shown]
+        said = " and ".join(filter(None, [", ".join(parts[:-1]), parts[-1]]))
+        rest = " The other days are under 30%." if len(shown) < len(rated) else ""
+        return f"{_likely(most)}. The chance of {ask.kind} in {place} is {said}.{rest}"
     if len(named) <= 2:
         return f"In {place}: " + " ".join(
             f"{name}, {_sky(d)}, high {_deg(d, 'maxtemp', ask.celsius)}, low {_deg(d, 'mintemp', ask.celsius)}." for name, d in named)
@@ -325,9 +370,39 @@ def _several_reply(ask: Ask, place: str, days: list[dict[str, Any]]) -> str:
             f"to {_deg(highs[-1], 'maxtemp', ask.celsius)}. {rain}")
 
 
+def _next_reply(ask: Ask, place: str, data: dict[str, Any]) -> str:
+    """The first hour with an even chance or better, in that place's own time."""
+    if _now_reply(ask, place, data["current"]).startswith("Yes"):
+        return f"It's {ask.kind}ing in {place} now."
+    days, now = data["forecast"]["forecastday"], data["location"]["localtime"]
+    hours = [(d["date"], int(h["time"].split(" ")[1].split(":")[0]), float(h[f"chance_of_{ask.kind}"])) for d in days for h in d["hour"]]
+    today, hour_now = now.split(" ")[0], int(now.split(" ")[1].split(":")[0])
+    hours = [h for h in hours if h[:2] >= (today, hour_now)]
+    if not hours:
+        raise ValueError("no hours left")
+    likely = next((h for h in hours if h[2] >= 50), None)
+    day, hour, chance = likely or max(hours, key=lambda h: h[2])
+    name = "today" if day == today else f"on {date.fromisoformat(day).strftime('%A')}"
+    if likely is None:
+        if chance == 0:
+            return f"There's no {ask.kind} in the {len(days)}-day forecast for {place}."
+        return f"{ask.kind.capitalize()} isn't likely in {place} in the next {len(days)} days. The highest chance is {round(chance)}%, {name}."
+    clock = f"{hour % 12 or 12} {'AM' if hour < 12 else 'PM'}"
+    return f"The next likely {ask.kind} in {place} is {name} around {clock}, with a {round(chance)}% chance."
+
+
+def _time_reply(place: str, zone: str) -> str:
+    now = datetime.now(ZoneInfo(zone))
+    return f"It's {now.hour % 12 or 12}:{now:%M} {'AM' if now.hour < 12 else 'PM'} on {now:%A} in {place}."
+
+
 def reply_from(ask: Ask, data: dict[str, Any]) -> str:
     """The reply, from the service's own figures. A missing one raises."""
     place = _label(data["location"])
+    if ask.kind == "time":
+        return _time_reply(place, data["location"]["tz_id"])
+    if ask.when == "next":
+        return _next_reply(ask, place, data)
     if ask.when == "now":
         return _now_reply(ask, place, data["current"])
     days = _pick(ask, data["forecast"]["forecastday"])

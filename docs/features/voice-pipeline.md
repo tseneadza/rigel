@@ -184,6 +184,9 @@ Measured from Tony's Mac log, 2026-12-25 (52 spoken replies): speech-to-text too
 
 - **Small talk is answered in code** (`sidecar/small_talk.py`). Greetings, thanks and "how are you" get one of a few written replies, never the same one twice running. Every sentence has to be small talk; anything else takes the usual path. Jokes go to the plain brain, without the tool instructions.
 - **Weather is answered in code** (`sidecar/weather.py`). The question picks the ToolBox tool (`weatherapi.get_current_weather` or `get_forecast`), and every figure in the reply comes from its result. A failed lookup says so. With no place named, Rigel asks "Which city?". "What about London?" and "and tomorrow?" work for three minutes. Fahrenheit unless Celsius is asked for. Questions it can't read clearly still go to the model.
+- **Rain and the time elsewhere** (also `weather.py`). "When will it rain in Atlanta?" gives the first hour with a 50% chance or more, up to 7 days ahead. "What time is it in Tokyo?" uses the city's time zone.
+- **Questions about Rigel** (`sidecar/about_self.py`): the model in use, status, ToolBox, version, whose Mac it is. Each answer comes from a setting or a check made then. What can't be checked is said.
+- **Claude usage** (`sidecar/claude_usage.py`) reads `claude-code-usage.get_claude_usage`: the plan limits if listed, otherwise today's cost. A line it can't read is left out.
 - **The local model stays loaded** for 30 minutes after each request (`DEFAULT_KEEP_ALIVE`; `OLLAMA_KEEP_ALIVE` overrides it). Ollama's own default is 5 minutes.
 - **No raw tool text** (`without_plumbing` in `sidecar/tool_brain.py`). JSON and talk about tool calls are removed from replies, unless the user asked about JSON or code. If every tool call failed and the reply claims a result anyway, Rigel says it didn't work.
 - **"One moment."** is spoken once if a spoken request has had no answer after 3.5 s, unless an approval question is waiting.

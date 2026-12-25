@@ -72,6 +72,10 @@ def ask(monkeypatch, text, box, config=None):
     ("Do you know what the weather is in Paris?", Ask("weather", "Paris")),
     ("Can you tell me what the weather is like in Paris?", Ask("weather", "Paris")),
     ("What's the weather in Nice?", Ask("weather", "Nice")),
+    # The next three are from Tony's own log.
+    ("What's the weather for tomorrow?", Ask("weather", None, "tomorrow")),
+    ("Tell me what the weather will be like in Atlanta for tomorrow.", Ask("weather", "Atlanta", "tomorrow")),
+    ("Use the toolbox to tell me the weather in Los Angeles", Ask("weather", "Los Angeles")),
     ("What's the weather?", Ask("weather", None)),
     ("Will it rain today?", Ask("rain", None, "today")),
     ("What's the weather like outside?", Ask("weather", None)),
@@ -98,7 +102,7 @@ def test_other_requests_are_left_alone(text):
     ("Will it rain in Paris tomorrow?", "Probably. There's a 67% chance of rain in Paris, France tomorrow."),
     ("Will it snow in Paris tomorrow?", "Probably not. There's a 0% chance of snow in Paris, France tomorrow."),
     ("What's the weather in Paris tomorrow?",
-     "In Paris, France tomorrow, expect partly cloudy, with a high of 52°F and a low of 47°F. There's a 67% chance of rain."),
+     "In Paris, France tomorrow, it should be partly cloudy, with a high of 52°F and a low of 47°F. There's a 67% chance of rain."),
 ])
 def test_the_reply_uses_the_real_figures(monkeypatch, text, reply):
     box = ToolBox(PARIS)
@@ -135,6 +139,74 @@ def test_weekend_and_week(monkeypatch):
         + weather._sky(PARIS["forecast"]["forecastday"][0]["day"]) + ", high 53°F, low 49°F.")
     reply = ask(monkeypatch, "What's the weather in Paris this week?", ToolBox(week()))["reply"]
     assert "highs run from 52°F to 53°F. Rain is likely every day." in reply
+
+
+def test_clear_skies_read_naturally(monkeypatch):
+    data = copy.deepcopy(PARIS)
+    data["current"]["condition"]["text"] = "Clear "
+    assert ask(monkeypatch, "Weather in Paris", ToolBox(data))["reply"].startswith("In Paris, France it's 50°F and clear.")
+
+
+@pytest.mark.parametrize("sat, sun, reply", [
+    (10, 75, "Probably. The chance of rain in Paris, France is 10% on Saturday and 75% on Sunday."),
+    (10, 0, "Probably not. The chance of rain in Paris, France is 10% on Saturday and 0% on Sunday."),
+])
+def test_rain_this_weekend_covers_both_days(monkeypatch, sat, sun, reply):
+    data = week()                                   # starts on a Friday
+    for i, chance in ((1, sat), (2, sun)):
+        data["forecast"]["forecastday"][i]["day"]["daily_chance_of_rain"] = chance
+    assert ask(monkeypatch, "Will it rain in Paris this weekend?", ToolBox(data))["reply"] == reply
+
+
+def test_rain_this_week_names_the_likely_days(monkeypatch):
+    data = week()
+    for i, d in enumerate(data["forecast"]["forecastday"]):
+        d["day"]["daily_chance_of_rain"] = {1: 40, 2: 75}.get(i, 5)
+    assert ask(monkeypatch, "Will it rain in Paris this week?", ToolBox(data))["reply"] == (
+        "Probably. The chance of rain in Paris, France is 40% on Saturday and 75% on Sunday. The other days are under 30%.")
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("I would like you to use the toolbox to find out the next time it will rain in Atlanta.", Ask("rain", "Atlanta", "next")),
+    ("When's the next time you're going to rain? Use the toolbox to answer.", Ask("rain", None, "next")),
+    ("When will it rain in Atlanta?", Ask("rain", "Atlanta", "next")), ("When is it going to rain next?", Ask("rain", None, "next")),
+    ("When will it next rain in Paris?", Ask("rain", "Paris", "next")), ("When will it snow in Denver?", Ask("snow", "Denver", "next")),
+    ("Can you tell me what time it is in Los Angeles, California?", Ask("time", "Los Angeles California")),
+    ("What time is it in Tokyo right now?", Ask("time", "Tokyo")),
+    ("What time is it?", None), ("What's the time?", None), ("Tell me the next time a flight lands in Atlanta.", None),
+])
+def test_next_rain_and_the_time_elsewhere(text, expected):
+    got = parse(text)
+    assert (got and Ask(got.kind, got.place and got.place.replace(",", ""), got.when)) == expected
+
+
+def test_next_rain(monkeypatch):
+    # The first hour at 50% or more in the real forecast is 58% at 22:00 on Saturday.
+    assert ask(monkeypatch, "When will it rain in Paris?", ToolBox(PARIS))["reply"] == \
+        "The next likely rain in Paris, France is on Saturday around 10 PM, with a 58% chance."
+    assert ask(monkeypatch, "When will it snow in Paris?", ToolBox(PARIS))["reply"] == \
+        "There's no snow in the 2-day forecast for Paris, France."
+    dry = copy.deepcopy(PARIS)
+    for d in dry["forecast"]["forecastday"]:
+        for h in d["hour"]:
+            h["chance_of_rain"] = min(h["chance_of_rain"], 40)
+    assert ask(monkeypatch, "When will it rain in Paris?", ToolBox(dry))["reply"] == \
+        "Rain isn't likely in Paris, France in the next 2 days. The highest chance is 40%, on Saturday."
+    dry["current"]["condition"]["text"] = "Light rain"
+    assert ask(monkeypatch, "When will it rain in Paris?", ToolBox(dry))["reply"] == "It's raining in Paris, France now."
+
+
+def test_the_time_in_another_city(monkeypatch):
+    from datetime import datetime, timezone
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 25, 23, 5, tzinfo=timezone.utc).astimezone(tz)
+    monkeypatch.setattr(weather, "datetime", Clock)
+    box = ToolBox(PARIS)
+    assert ask(monkeypatch, "What time is it in Paris?", box)["reply"] == "It's 12:05 AM on Saturday in Paris, France."
+    assert box.calls == [(weather.CURRENT, {"q": "Paris"})]
 
 
 def test_a_day_the_forecast_does_not_reach(monkeypatch):

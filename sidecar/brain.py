@@ -284,7 +284,7 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
     Ollama model can't do tool calls), or 'disabled'. Rigel's own
     deterministic answers and command intents behave exactly as in
     ``respond()``."""
-    from sidecar import globe_intents, gods_eye, small_talk, tool_brain, weather
+    from sidecar import about_self, claude_usage, globe_intents, gods_eye, small_talk, tool_brain, weather
     from sidecar.toolbox_client import ToolBoxUnavailable
 
     text = text.strip()
@@ -317,10 +317,14 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
         reply, _ = _respond_via_provider(text, llm_config, small_talk.INSTRUCTIONS, history)
         return {**out, "reply": tool_brain.without_plumbing(reply) or NO_ANSWER}
 
-    weather_answer = weather.answer(text, toolbox_config)
-    if weather_answer is not None:
+    about_rigel = about_self.answer(text, llm_config, toolbox_config)
+    if about_rigel is not None:
+        return {**out, "reply": about_rigel}
+
+    looked_up = weather.answer(text, toolbox_config) or claude_usage.answer(text, toolbox_config)
+    if looked_up is not None:
         gods_eye.set_topic(False)
-        return {**out, **weather_answer}
+        return {**out, **looked_up}
 
     enabled = toolbox_config.get("enabled", True)
     supported = provider == "claude" or (

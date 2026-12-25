@@ -22,7 +22,7 @@ _WELL = r"(?:good|great|fine|well|okay|ok|all right|alright|not bad|doing (?:goo
 # When a message holds more than one kind, the first in this list is answered.
 _KINDS = {
     "joke": r"tell me (?:a|another) joke",
-    "who": r"who are you|what(?:'s| is) your name",
+    "who": r"who are you|what(?:'s| is) your? name",
     "how": rf"how are you(?: doing| feeling)?{_WHEN}|how(?:'s| is) it going{_WHEN}|how(?:'s| is) your day(?: going)?|"
            r"how have you been|what(?:'s| is) up",
     "thanks": r"thanks|thank you|thanks (?:a lot|so much|again)|thank you (?:very much|so much|again)",
@@ -44,7 +44,7 @@ _REPLIES = {
             "Rigel. I open things, find things and answer things."),
     "how": ("Doing well, thanks. Ready when you are.",
             "Can't complain. Nobody would listen if I did.",
-            "Pretty good. It's been a quiet moment, and I don't mind those.",
+            "Pretty good, thanks. Nothing on fire.",
             "All good here, thanks for asking.",
             "Good, thanks. Better for the company."),
     "thanks": ("You're welcome.", "Any time.", "Happy to help.", "Glad that helped.", "No trouble at all."),

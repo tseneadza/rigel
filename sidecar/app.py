@@ -62,7 +62,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from sidecar import approval_channel, approvals, brain, db, executor, gods_eye, llm_providers, toolbox_client, weather
+from sidecar import about_self, approval_channel, approvals, brain, db, executor, gods_eye, llm_providers, toolbox_client, weather
 from sidecar.handlers import menu_actions, registry
 
 RIGEL_PORT = int(os.getenv("RIGEL_PORT", "5140"))
@@ -78,7 +78,7 @@ async def _lifespan(_app: FastAPI):
         approval_channel.channel().stop()
 
 
-app = FastAPI(title="Rigel Sidecar", version="0.1.0", lifespan=_lifespan)
+app = FastAPI(title="Rigel Sidecar", version=about_self.VERSION, lifespan=_lifespan)
 
 
 def _setup_log_file(logger_name: str, filename: str) -> None:
@@ -187,7 +187,7 @@ class MicWakeWordConfig(BaseModel):
 
 @app.get("/api/rigel/health")
 def health() -> dict:
-    return {"ok": True, "service": "rigel-sidecar", "version": "0.1.0"}
+    return {"ok": True, "service": "rigel-sidecar", "version": about_self.VERSION}
 
 
 @app.get("/api/rigel/state")
