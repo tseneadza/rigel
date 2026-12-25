@@ -40,6 +40,15 @@ Examples:
   the one-time macOS Accessibility permission grant, covered in the
   troubleshooting doc.
 
+## Working Workflow
+
+Starting a PRD, research, debug, feature, mockup, or prompt? Read
+[WORKFLOW.md](WORKFLOW.md) first. It says which template to copy and where
+the finished document goes. New templates: [TEMPLATE-PRD.md](TEMPLATE-PRD.md),
+[TEMPLATE-RESEARCH.md](TEMPLATE-RESEARCH.md), [TEMPLATE-DEBUG.md](TEMPLATE-DEBUG.md),
+[TEMPLATE-MOCKUP.md](TEMPLATE-MOCKUP.md), [TEMPLATE-PROMPT.md](TEMPLATE-PROMPT.md).
+The existing [TEMPLATE-FEATURE.md](TEMPLATE-FEATURE.md) covers features.
+
 ## Quick Navigation
 
 ### For New Contributors
