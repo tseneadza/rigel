@@ -242,6 +242,25 @@ class ToolStep:
         return asdict(self)
 
 
+# Every ToolBox tool on the macOS server is refused from toolbox_call unless its
+# canonical name (lower-case words joined by ".", e.g. "macos.listwindows") is on
+# this list. ToolBox doesn't ask Rigel's approval for these, so typing, clicks,
+# scrolling, keys and shell commands go only through Rigel's approval-gated app
+# commands. The list holds only tools that read the screen or pause; checked against
+# ToolBox's catalogue on 2026-12-25 (Snapshot and Wait). Everything else on the macos
+# server is refused: Click, Type, Scroll, Shortcut, Move, Shell, App, Desktop,
+# Notification, Scrape, and any name not on this list.
+MACOS_READ_ONLY_TOOLS: frozenset[str] = frozenset({"macos.snapshot", "macos.wait"})
+
+
+def refused_macos_tool(name: str) -> bool:
+    """True for a macOS-server ToolBox tool that isn't on ``MACOS_READ_ONLY_TOOLS``."""
+    parts = [p.lower() for p in re.split(r"[^A-Za-z0-9]+", str(name or "")) if p]
+    if not parts or parts[0] != "macos":
+        return False
+    return ".".join(parts) not in MACOS_READ_ONLY_TOOLS
+
+
 class _Runner:
     """Executes need/call against ToolBox and records steps."""
 
@@ -413,6 +432,16 @@ class _Runner:
                     return (f"{tool!r} is not a tool name you got from toolbox_need, so it was not run. "
                             f"I looked it up for you; these are the real matches. Call toolbox_call again "
                             f"with one of these exact `tool` names and arguments matching its input_schema:\n{text}"), True
+            if refused_macos_tool(tool):
+                msg = (f"Not run: {tool} is a Mac tool from ToolBox, and ToolBox doesn't ask Rigel's approval "
+                       f"for it. Use Rigel's own app commands instead (typing, keys, button clicks, scrolling), "
+                       f"which show an approval card first.")
+                self.steps.append(ToolStep(
+                    kind="call", tool=tool, arguments=arguments, status="error",
+                    ms=round((time.monotonic() - started) * 1000),
+                    detail="refused: Mac tool without Rigel's approval",
+                ))
+                return msg, True
             missing = _missing_target(tool, arguments)
             if missing is not None:
                 msg = (f"Not run: there is no file at {missing}. Don't guess paths. Find the file first "
