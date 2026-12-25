@@ -83,6 +83,7 @@ def test_no_place_asks_for_one(globe, model):
     "Open GEV.", "open G E V", "Open G.E.V.", "Can you open GEV?", "Open God's I view.", "Open guys eye view",
     "Open God side view", "Open gods-eye-view.", "Open God eye view", "Regal, open God\u2019s Eye View.",
     "Can you open up the God's Eye View globe?", "I want you to open God's eye view", "Let's open GEV", "Start God's Eye View",
+    "Open God's eye for you.",
 ])
 def test_opens_by_the_names_tony_and_speech_to_text_use(globe, model, text):
     assert ask(text)["commands"] == [{"action": "open_globe", "args": {}}] and model == []

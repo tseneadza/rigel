@@ -21,7 +21,21 @@ fn globe_url(url: &str) -> Result<tauri::Url, String> {
 pub fn globe_navigate(app: tauri::AppHandle, url: String) -> Result<(), String> {
   let url = globe_url(&url)?;
   let window = app.get_webview_window(GLOBE_WINDOW).ok_or("the globe window isn't open")?;
+  log::info!("globe window moving to {url}");
   window.navigate(url).map_err(|e| e.to_string())
+}
+
+/// The globe window couldn't be made. Only the page knows, and its console isn't kept.
+#[tauri::command]
+pub fn globe_window_failed(reason: String) {
+  log::error!("globe window didn't open: {}", reason.chars().take(300).collect::<String>());
+}
+
+/// Logs the globe window loading, so the log shows whether it opened.
+pub fn log_page_load(webview: &tauri::Webview, payload: &tauri::webview::PageLoadPayload<'_>) {
+  if webview.label() == GLOBE_WINDOW {
+    log::info!("globe window {:?}: {}", payload.event(), payload.url());
+  }
 }
 
 #[cfg(test)]

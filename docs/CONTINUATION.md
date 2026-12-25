@@ -38,7 +38,10 @@ Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floatin
 **Fifth fix (2026-12-25): "Through voice command it is not opening GEV"**
 - Found in the code: "Open GEV", "God's I view" and "open the God's Eye View globe" matched nothing and went to the local model. Those names and likely mishearings now open it (`brain._GLOBE_SAID`).
 - A globe window that fails to open now says so in the chat; before, the error only reached the hidden console.
-- **Cause not confirmed.** What Rigel actually heard, and whether the window opens on this commit, still have to be checked on the Mac.
+- `Rigel.log` now records the globe window loading, moving or failing ("globe window ...").
+- On the Mac, most of Tony's requests went to the installed `/Applications/Rigel.app`, not this branch. Quit it before testing here, or both listen.
+- Checked on Linux with a cut-down app (Rigel's own window code, permissions and the real globe): the window opens on the bare view and the app keeps running.
+- **Not confirmed on the Mac:** that the window opens on this branch. The branch's app had stopped at some point after its only request, reason unknown.
 
 **Fourth fix (2026-12-25): what Tony found on the first real try**
 - **Two voices.** Rigel's window now opens the globe's own bare view (`?embed=1`, set in `godsEyeWindow.js`), which hides the globe's voice button, panels and HUD. God's Eye View itself is unchanged. What spoke during Tony's test isn't proven: the globe's log had nothing for that day. If a second voice is still heard, look outside this window.

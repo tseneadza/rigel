@@ -57,6 +57,7 @@ describe("openGlobeWindow", () => {
   it("says why when the window can't be made", async () => {
     h.error = "not allowed";
     await expect(openGlobeWindow(VIEW)).rejects.toThrow("not allowed");
+    expect(h.invoke).toHaveBeenCalledWith("globe_window_failed", { reason: "not allowed" });
   });
 
   it("opens where it was last left, unless that screen is gone", async () => {

@@ -219,7 +219,7 @@ _GODS_EYE_OPEN = re.compile(
     r"^(?:(?:hey|ok|okay)[,\s]+)?(?:(?:rigel|regal|rigal)[,\s]+)?"
     r"(?:(?:please|now|just|can you|could you|would you|will you|let['\u2019]?s|i want you to|i want to|i['\u2019]d like (?:you )?to|go ahead and)\s+)*"
     r"(?:open|show|see|launch|start|bring up|pull up)\s+(?:up\s+|me\s+|the\s+)*"
-    r"(?:god['\u2019]?s eye(?: view)?(?:\s+globe)?|globe)(?:\s+(?:window|app|please|now|for me))*\s*[.!?]*$", re.I)
+    r"(?:god['\u2019]?s eye(?: view)?(?:\s+globe)?|globe)(?:\s+(?:window|app|please|now|again|up|for (?:me|us|you)))*\s*[.!?]*$", re.I)
 
 
 # "Can you show me those airlines on the God's Eye View globe?" At most one

@@ -101,6 +101,16 @@ export function bareGlobe(url) {
  */
 export async function openGlobeWindow(url) {
   if (!isTauri()) return false;
+  try {
+    return await showGlobe(url);
+  } catch (err) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("globe_window_failed", { reason: String(err?.message || err) }).catch(() => {});
+    throw err;
+  }
+}
+
+async function showGlobe(url) {
   const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
   const open = await WebviewWindow.getByLabel(LABEL);
   if (open) {
