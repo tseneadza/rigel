@@ -2,7 +2,7 @@
 
 **Status:** In Progress (v6), P1 built on `feature/rigel-view-screens` (`ad142d7`, not merged) · **Owner:** Tony · **Last updated:** 2026-11-18
 **Open items:** Keyboard shortcuts, image-generation source, server refresh interval, brain chip detail (§10). Mockup v9 (v8 plus a hover-only brain chip) is approved. P1 defers FR-31 (fallback state) and FR-32 (click chip → Settings), and Tony still has to confirm M1 vs. FR-9 (docked orb in Agent Chat). P2–P5 not started.
-**Location:** `docs/prd/rigel-view-screens.md` in the Rigel repo (mirror). Vault home: `01 - Projects/Rigel/Rigel View Screens PRD.md`.
+**Location:** `docs/prd/rigel-view-screens.md` in the Rigel repo (mirror). Vault home: `~/tonys-neural-vault-v2/Projects/rigel/Rigel View Screens PRD.md`.
 
 ---
 

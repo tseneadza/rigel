@@ -4,6 +4,34 @@ Read this first at the start of every Rigel session. Newest entry on top.
 
 ---
 
+## Repo housekeeping: vault-path fix and memory pointer merged; Mac sync rule added (2026-12-27 local / 2026-12-28 UTC)
+
+Cloud session (`claude/loving-franklin-xxrh1z`) with Tony's Mac attached. Docs and git housekeeping only; no app code changed.
+
+**Done**
+- PR #10 merged (`06fd05c`): `CLAUDE.md` points at `~/tonys-neural-vault-v2` (old vault read-only), the PRD's vault-home line is updated, and the repo copy of `.claude/skills/capture-to-raw/` is removed (the global copy is used). These were the approved but uncommitted changes from worktree `blissful-mayer-cf852f`. `CLAUDE.md` and the PRD are byte-identical to that worktree's versions.
+- PR #12 merged (`32e1cf6`): the "Project memory" pointer at the top of `CLAUDE.md` (→ `~/tonys-neural-vault-v2/Projects/rigel/rigel - memory.md`), plus a blank line after it so it renders as its own paragraph. This is the same line as the 2026-12-19 `stash@{0}`, which had since been dropped (its commit `8247378` is unreachable on the Mac; nothing was lost).
+- New global skill `sync-local-after-push`: after any push or merge to a repo's default branch, the session brings the Mac clone up to date in the same turn. It fast-forwards when the default branch is checked out and clean, asks first if `CLAUDE.md`/`.claude/`/git-config files would change, and otherwise moves only the branch pointer. It never pulls, stashes, checks out or resets. Repo `~/Codehome/sync-local-after-push` (`1a5c4a7`), linked into `~/.claude/skills/`, and named in `~/.claude/CLAUDE.md` ("Sync the Mac after a push"). Tested: without the skill, an agent only fetched and left a clean clone behind. With it, an agent handled the config-files, dirty-feature-branch and main-in-a-worktree cases correctly (role-play sub-agents).
+- Mac clone `~/Codehome/rigel` synced with that procedure: `50878fd` → `32e1cf6` (ff-only, on `main`, clean). Verified on the Mac: `main` = `32e1cf6`, no tracked changes, `CLAUDE.md` has the v2 paths and the memory line, and the repo skill copy is gone.
+- Mac clean-up (2026-12-19): 14 merged local branches deleted (`git branch -d`); worktrees `rigel-approvals`, `brain-rigel-settings-window-b7eaaa`, `elastic-aryabhata-e73318` and `execution-layer-priority-831ade` removed; an empty stale lock `.git/refs/heads/feature/stt-vocabulary.lock` (from 2026-11-23) removed. PRs #3, #6, #7, #8 and #9 merged that day.
+
+**Open / next**
+1. Close draft PR #13 (`chore/vault-path-fix`): it changes the same four files as PR #10, now merged.
+2. GitHub branches merged and safe to delete: `chore/project-memory-pointer` (PR #12) and `claude/loving-franklin-xxrh1z` (after this PR). Cloud sessions can't delete branches (the proxy refuses), so delete them from the PR page or a Terminal.
+3. Mac worktrees still to decide:
+   - `blissful-mayer-cf852f`: its changes are now in `main` via PR #10, so it can be removed.
+   - `rigel-glossary-technical-terms-b6db54`: Sep drafts that `main` has replaced; can be removed.
+   - `upbeat-fermat-94be5b`: untracked `.cheese/` notes; keep `.cheese/specs/brain-offline-banner.md`, which still needs Tony's sign-off.
+   - `p2-new-chat-mute-findings-fd61aa`: P4 Presentation, honest approval claims and mute-cancel; built but uncommitted (15 files), with 3 commits not in `main`. Needs a PR or a decision.
+   - Locked `p2-cure` (Cowork path, unreachable): branch `feature/rigel-view-screens-p2` has 1 commit not in `main`.
+4. Other local branches with commits not in `main`: `claude/execution-whitelist-app-closing-b9d930` (1 docs commit).
+5. Mac `.git/config` keeps stale `[branch ...]` sections for deleted branches (the sandbox blocks git from editing it). Harmless; to clean up, run `git config --remove-section branch.<name>` in a Terminal.
+6. `~/Codehome/rigel/desktop/node_modules` is missing on the Mac (missing since before 2026-12-19). Run `npm install` there before running desktop tests or a build.
+
+**How to verify:** `git -C ~/Codehome/rigel rev-parse main` should match GitHub's `main`; `readlink ~/.claude/skills/sync-local-after-push` should print `~/Codehome/sync-local-after-push`; `grep -n "Sync the Mac after a push" ~/.claude/CLAUDE.md`.
+
+---
+
 ## Rigel's orb on the globe, with click to talk (2026-12-25, not yet run on the Mac)
 ## Voice: smoother back-and-forth (2026-12-25, on top of PR 16 at 898ac3f, not pushed)
 
@@ -229,6 +257,18 @@ Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floatin
 - Not included as cards: RunningApps, HistoryPanel, ResizeControl, VoicePicker, ViewArea (styles are in the copied stylesheet). One-off values (orb gradients, star positions, white/black fills) are not tokens; listed in the artifact README's "Not synced".
 - VERIFIED: cover and five previews rendered in headless Chromium in the sandbox; text contrast checked (`text-dim` 6.5:1, `text` 16.7:1 on `bg`). NOT verified: the artifact page itself in the browser.
 - Next steps: (1) Tony reviews the artifact; (2) decide whether to build live previews or add the missing cards; (3) when `styles.css` changes, re-sync the artifact (its `tokens.json` `meta` records source paths and ref).
+
+---
+
+## Mockups and screenshots swept into the vault (2026-12-14; vault-path fix committed 2026-12-19)
+
+- Vault only (`~/tonys-neural-vault-v2/Projects/rigel/`); no code changed. Session note: `Sessions/2026/12/2026-12-14 - Rigel mockups and screenshots swept into the vault.md`.
+- Added to `Mockups/`: `toolbox-view-m2-v1` … `v8-layout`, `mockup-v11-settings`, `mockup-v12-enrollment` (byte-identical to `docs/mockups/`), and the 18 `.verify-screenshots/` PNGs as 1600 px JPEGs in `Mockups/screenshots/`. The "vault copies of mockups v4 to v8 and decision-log entries" item in the M2 entries (branch `feature/rigel-live-embed`) is DONE, and `.verify-screenshots/` can now be deleted.
+- `Rigel Mockups.md` has registers for all of them plus the brain-offline banner; the decision log (`00 - Raw/2026-11-18 - Rigel Mockup Decision Log.md`) has backfilled M2 and speaker-verification entries and the banner entry, which the banner session had written to the archived vault.
+- Verified: `cmp` on every copy; all register and PRD links resolve to files.
+- Cause of the drift: `CLAUDE.md` and the repo's `.claude/skills/capture-to-raw/SKILL.md` named `~/tonys-neural-vault/Rigel` (archived since 2026-12-07), so the banner notes landed there. FIXED (Tony approved): both now point at `~/tonys-neural-vault-v2` (`Projects/rigel/`, `Sessions/YYYY/MM/`, `00 - Raw/`, `Projects/rigel/Mockups/`) and say the old vault is read-only; the PRD mirror's "Vault home" line too. Left uncommitted in worktree `blissful-mayer-cf852f` on 2026-12-14; committed to `main` from there on 2026-12-19.
+- Global `~/.claude/skills/capture-to-raw/SKILL.md` FIXED too (Tony approved, 2026-12-14; lives outside git, so nothing to commit): every project's new notes go to `~/tonys-neural-vault-v2/00 - Raw/` with `project:` set to the `projects.toml` key; the old vault is marked read-only. Verified with `cmp` and a grep on disk.
+- Repo copy `.claude/skills/capture-to-raw/` REMOVED (Tony approved, 2026-12-14; committed 2026-12-19), per the global rule that global skills are never copied into a project (same as the cook copy). Rigel sessions now load only the global skill.
 
 ---
 
