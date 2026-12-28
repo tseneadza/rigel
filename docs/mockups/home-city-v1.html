@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Rigel mockup: home city (v1)</title>
+<style>
+:root {
+  --bg: #04070f;
+  --bg-2: #060c1a;
+  --ice: 120, 200, 255;      /* Rigel's blazing ice-blue, "r,g,b" */
+  --text: #dCEBff;
+  --text-dim: #7f93b3;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+}
+.settings-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 5, 12, 0.72);
+  backdrop-filter: blur(4px);
+  display: grid;
+  place-items: center;
+  z-index: 100;
+}
+
+.settings-panel {
+  width: min(480px, 92vw);
+  max-height: 80vh;
+  overflow-y: auto;
+  border: 1px solid rgba(var(--ice), 0.25);
+  border-radius: 16px;
+  background: rgba(6, 12, 26, 0.96);
+  box-shadow: 0 0 60px rgba(var(--ice), 0.15);
+  padding: 20px 22px;
+}
+
+.settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.settings-title {
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgb(var(--ice));
+}
+
+.settings-close {
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 14px;
+  cursor: pointer;
+}
+.settings-close:hover { color: rgb(var(--ice)); }
+
+.settings-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid rgba(var(--ice), 0.15);
+}
+
+.settings-tab {
+  padding: 8px 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.settings-tab.active {
+  color: rgb(var(--ice));
+  border-bottom-color: rgb(var(--ice));
+}
+
+.settings-body { font-size: 13px; }
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.settings-row label {
+  flex: 0 0 50px;
+  font-weight: 600;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.settings-row select,
+.settings-row input[type="text"] {
+  flex: 1;
+  background: rgba(var(--ice), 0.06);
+  border: 1px solid rgba(var(--ice), 0.2);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.provider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(var(--ice), 0.15);
+}
+
+.provider-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--text);
+}
+.provider-option input { accent-color: rgb(var(--ice)); }
+
+.provider-detail { margin-bottom: 16px; }
+
+.settings-hint {
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 6px 0;
+}
+.settings-hint.ok { color: #7fe0a8; }
+.takes-row { flex-wrap: wrap; gap: 8px; }
+.takes-row .settings-hint { margin: 0; }
+.takes-row .playing { color: #7fe0a8; border-color: #7fe0a8; }
+.settings-hint.warn { color: #f0c674; }
+
+.settings-mono {
+  font-family: var(--mono);
+  background: rgba(var(--ice), 0.1);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.ollama-model-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.ollama-model-row {
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid rgba(var(--ice), 0.12);
+  border-radius: 8px;
+}
+.ollama-model-row .settings-hint { margin: 0; margin-left: auto; }
+
+.whitelist-action {
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(var(--ice), 0.12);
+}
+.whitelist-action:last-of-type { border-bottom: none; }
+.whitelist-action .settings-row { margin: 8px 0 6px; }
+
+.whitelist-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.whitelist-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid rgba(var(--ice), 0.25);
+  border-radius: 999px;
+  background: rgba(var(--ice), 0.08);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.whitelist-chip button {
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 2px;
+}
+.whitelist-chip button:hover { color: rgb(var(--ice)); }
+
+.settings-save-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.settings-save-btn {
+  border: none;
+  border-radius: 8px;
+  padding: 8px 20px;
+  font-weight: 600;
+  font-size: 12px;
+  color: #04070f;
+  background: rgb(var(--ice));
+  cursor: pointer;
+}
+.settings-save-btn:disabled { opacity: 0.5; cursor: default; }
+
+/* ── ToolBox (MCP gateway): folded tool steps, approval card, badge ─────── */
+.turn { display: flex; flex-direction: column; gap: 4px; }
+.settings-subhead {
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgb(var(--ice));
+}
+
+/* The orb (a large stage, 620px at rest) overlaps the console; its electron
+   layer sat on top and swallowed clicks on the console's cards (found live,
+   2026-11-15: Decline on a ToolBox approval hit .orb-electrons). The dock
+   sits above the stage. */
+
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"SF Pro Text",system-ui,sans-serif;}
+.page{display:flex;gap:28px;padding:28px;flex-wrap:wrap;align-items:flex-start}
+.caption{color:var(--text-dim);font:12px var(--mono);margin:0 0 8px}
+.settings-overlay{position:static;background:none;inset:auto;display:block}
+.settings-panel{position:static;transform:none;margin:0}
+.new{outline:1px dashed rgba(var(--ice),.7);outline-offset:6px;border-radius:6px;padding:2px 0}
+.dim{opacity:.45}
+.chat{width:380px;font-size:14px}
+.bubble{padding:9px 13px;border-radius:14px;margin:8px 0;max-width:85%;line-height:1.35}
+.you{margin-left:auto;background:rgba(var(--ice),.16);border:1px solid rgba(var(--ice),.35)}
+.rigel{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1)}
+.ms{font:11px var(--mono);color:var(--text-dim);margin-top:3px}
+.notes{max-width:820px;padding:0 28px 28px;color:var(--text-dim);font-size:13px;line-height:1.5}
+.notes b{color:var(--text)}
+</style></head><body>
+<div class="page">
+ <div>
+  <p class="caption">1. Settings → Brain tab (new field, dashed)</p>
+  <div class="settings-overlay"><div class="settings-panel">
+   <div class="settings-header"><span class="settings-title">Settings</span><button class="settings-close">✕</button></div>
+   <div class="settings-tabs">
+    <button class="settings-tab">Orb</button><button class="settings-tab active">Brain</button>
+    <button class="settings-tab">Voice</button><button class="settings-tab">Whitelist</button>
+   </div>
+   <div class="settings-body">
+    <div class="dim">
+     <p class="settings-subhead">Model</p>
+     <div class="settings-row"><label>Provider</label><select><option>Ollama (on this Mac)</option></select></div>
+     <div class="settings-row"><label>Model</label><select><option>llama3.1:8b</option></select></div>
+    </div>
+    <div class="new">
+     <p class="settings-subhead">Home</p>
+     <div class="settings-row"><label>Home city</label><input type="text" value="Suwanee, GA"></div>
+     <p class="settings-hint ok">✓ Found: Suwanee, Georgia, United States</p>
+     <p class="settings-hint">Used when you ask about the weather without naming a city. Leave it empty and Rigel asks “Which city?”.</p>
+    </div>
+    <div class="settings-save-row"><button class="settings-save-btn">Save</button></div>
+   </div>
+  </div></div>
+ </div>
+ <div class="chat">
+  <p class="caption">2. What you hear (instant, no model)</p>
+  <div class="bubble you">What's the weather?</div>
+  <div class="bubble rigel">It's 41°F and clear in Suwanee, Georgia.<div class="ms">instant · ToolBox weather</div></div>
+  <div class="bubble you">Will it rain tomorrow?</div>
+  <div class="bubble rigel">Probably not. The chance of rain in Suwanee, Georgia is 10% tomorrow.<div class="ms">instant</div></div>
+  <div class="bubble you">What about Paris?</div>
+  <div class="bubble rigel">It's 46°F and cloudy in Paris, France.<div class="ms">instant · named city wins</div></div>
+  <div class="bubble you">What time is it?</div>
+  <div class="bubble rigel">It's 11:58 PM on Sunday.<div class="ms">instant · Mac clock (already built)</div></div>
+ </div>
+</div>
+<div class="notes">
+ <p><b>What changes:</b> one new field, <b>Home city</b>, on the Brain tab. When you save, Rigel checks the city with the weather service and shows what it found (✓ or “couldn't find that place”).</p>
+ <p><b>Behaviour:</b> a weather question with no city (“what's the weather”, “will it rain today”, “how cold is it outside”) uses the home city. A named city always wins. “Here”, “outside” and “my area” also mean the home city. With the field empty, Rigel keeps asking “Which city?”, as it does now.</p>
+ <p><b>Not in this change:</b> the time. “What time is it?” uses the Mac's clock, which already knows where you are.</p>
+</div>
+</body></html>
