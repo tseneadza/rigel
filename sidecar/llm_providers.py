@@ -26,6 +26,7 @@ import psutil
 from sidecar.handlers.base import AppHandler
 
 logger = logging.getLogger(__name__)
+timing_logger = logging.getLogger("rigel.timing")
 
 
 def _default_ollama_host() -> str:
@@ -263,6 +264,29 @@ def claude_json(prompt: str, model: str, schema: dict) -> str:
 
 # ── Ollama ───────────────────────────────────────────────────────────────
 
+# Ollama unloads a model after 5 idle minutes unless a request says otherwise,
+# and the next reply then waits for it to load again.
+DEFAULT_KEEP_ALIVE = "30m"
+
+
+def keep_alive() -> str:
+    """Sent with every chat request, so how long the model stays loaded
+    doesn't depend on how the Ollama server was launched."""
+    return os.getenv("OLLAMA_KEEP_ALIVE") or DEFAULT_KEEP_ALIVE
+
+
+def _log_timing(result: dict) -> None:
+    """Where a slow reply spent its time. Counts and seconds only, no text."""
+    def secs(key: str) -> float:
+        return (result.get(key) or 0) / 1e9
+
+    timing_logger.info(
+        "ollama: load %.1fs, read %s tokens in %.1fs, wrote %s in %.1fs",
+        secs("load_duration"), result.get("prompt_eval_count", "?"), secs("prompt_eval_duration"),
+        result.get("eval_count", "?"), secs("eval_duration"),
+    )
+
+
 def _ollama_request(host: str, path: str, body: dict | None, timeout: float) -> dict[str, Any]:
     url = host.rstrip("/") + path
     data = json.dumps(body).encode("utf-8") if body is not None else None
@@ -271,7 +295,10 @@ def _ollama_request(host: str, path: str, body: dict | None, timeout: float) -> 
         headers={"Content-Type": "application/json"} if data is not None else {},
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+        result = json.loads(resp.read().decode("utf-8"))
+    if path == "/api/chat":
+        _log_timing(result)
+    return result
 
 
 def ollama_respond(text: str, model: str, host: str = DEFAULT_OLLAMA_HOST,
@@ -291,13 +318,8 @@ def ollama_respond(text: str, model: str, host: str = DEFAULT_OLLAMA_HOST,
             {"role": "system", "content": SYSTEM_PROMPT + extra_system + " " + schema_hint},
             *with_history(history, text),
         ],
+        "keep_alive": keep_alive(),
     }
-    keep_alive = os.getenv("OLLAMA_KEEP_ALIVE")
-    if keep_alive:
-        # Explicit per-request keep_alive so Rigel's responsiveness intent
-        # doesn't silently depend on how the Ollama server happened to be
-        # launched — it holds the model resident between chat turns.
-        body["keep_alive"] = keep_alive
     try:
         result = _ollama_request(host, "/api/chat", body, timeout=30.0)
     except urllib.error.URLError as e:
@@ -312,7 +334,7 @@ def ollama_respond(text: str, model: str, host: str = DEFAULT_OLLAMA_HOST,
 def ollama_json(prompt: str, model: str, host: str = DEFAULT_OLLAMA_HOST) -> str:
     """One JSON-mode Ollama call; returns the raw JSON text."""
     body = {"model": model, "stream": False, "format": "json",
-            "messages": [{"role": "user", "content": prompt}]}
+            "messages": [{"role": "user", "content": prompt}], "keep_alive": keep_alive()}
     try:
         result = _ollama_request(host, "/api/chat", body, timeout=30.0)
     except (urllib.error.URLError, TimeoutError) as e:

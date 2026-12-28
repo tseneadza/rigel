@@ -66,7 +66,7 @@ def test_system_prompts_include_places(monkeypatch):
     fake = FakeToolBox()
     monkeypatch.setattr(toolbox_client, "client", lambda: fake)
     seen = _script(monkeypatch, [{"content": "", "tool_calls": [_tc("respond", {"reply": "ok", "commands": []})]}])
-    brain.respond_with_tools("hello", LLM, {"enabled": True})
+    brain.respond_with_tools("check my disk", LLM, {"enabled": True})
     assert str(tool_brain._REPO) in seen[0]["messages"][0]["content"]
 
 

@@ -46,9 +46,13 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
 from pathlib import Path
 
-from sidecar.handlers import menu_actions, registry
+from sidecar.handlers import app_controls, menu_actions, registry, system_volume
+
+# App-control primitives (sidecar/handlers/app_controls.py). Always approval-gated.
+APP_CONTROL_ACTIONS = frozenset({"type_text", "press_keys", "click_button", "scroll"})
 
 # Sandbox root for relative create/delete targets, and the only tree an
 # absolute target is allowed to resolve inside.
@@ -130,6 +134,37 @@ def preview(action: str, args: dict) -> dict:
         # as an ordinary execution error either way).
         return {"app": app, "menu_path": [segment.strip() for segment in menu_path]}
 
+    if action == "system_volume":
+        try:
+            op, level = system_volume.validate(args.get("op"), args.get("level"))
+        except system_volume.VolumeError as e:
+            raise UnsafeCommandError(str(e)) from e
+        return {"op": op, "level": level}
+
+    if action in APP_CONTROL_ACTIONS:
+        app = str(args.get("app", "")).strip()
+        if not app:
+            raise UnsafeCommandError("no app name given.")
+        try:
+            if action == "type_text":
+                return {"app": app, "text": app_controls.validate_text(args.get("text", ""))}
+            if action == "press_keys":
+                spec = str(args.get("keys", "")).strip()
+                app_controls.parse_keys(spec)
+                return {"app": app, "keys": spec}
+            if action == "click_button":
+                name = str(args.get("name", "")).strip()
+                if not name:
+                    raise UnsafeCommandError("no button name given.")
+                return {"app": app, "name": name}
+            if action == "scroll":
+                direction = str(args.get("direction", "")).strip().lower()
+                if direction not in ("up", "down", "left", "right"):
+                    raise UnsafeCommandError("scroll direction must be up, down, left or right.")
+                return {"app": app, "direction": direction, "amount": app_controls.scroll_steps(args.get("amount", 3))}
+        except app_controls.ControlError as e:
+            raise UnsafeCommandError(str(e)) from e
+
     raise UnsafeCommandError(f"unknown action '{action}'.")
 
 
@@ -168,6 +203,19 @@ def is_whitelisted(action: str, resolved_args: dict, whitelist: dict | None) -> 
         whitelisted_paths = entry.get("menu_paths") or []
         return list(menu_path) in [list(p) for p in whitelisted_paths]
 
+    if action == "close_app":
+        # Quitting an app can lose unsaved work, and a misheard name can pick the wrong app,
+        # so it always asks, whatever the whitelist says. Opening keeps the whitelist rule.
+        return False
+
+    if action == "system_volume":
+        return False      # volume changes always need an approval card, like the app controls
+
+    if action in APP_CONTROL_ACTIONS:
+        # Typing, shortcuts, button clicks and scrolling always need an
+        # approval card for now, whatever the whitelist says.
+        return False
+
     if action == "app_action":
         app_id = str(resolved_args.get("app_id") or "")
         tool = str(resolved_args.get("tool") or "")
@@ -185,6 +233,32 @@ def is_whitelisted(action: str, resolved_args: dict, whitelist: dict | None) -> 
     return target.lower() in {str(t).lower() for t in targets}
 
 
+def _app_running(target: str) -> bool | None:
+    """True/False from AppleScript's ``is running``; None when the check itself fails."""
+    result = subprocess.run(["osascript", "-e", f'application "{target}" is running'], capture_output=True, text=True)
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip() == "true"
+
+
+def _close_app_politely(target: str) -> tuple[str, str]:
+    """Ask ``target`` to quit with AppleScript's ``quit`` (the normal quit: the app can
+    still ask about unsaved work). Never force-quits. Waits a few seconds, then reports
+    if the app is still open, rather than claiming it closed."""
+    script = f'quit app "{target}"'
+    result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+    if result.returncode != 0:
+        return ("error", result.stderr.strip() or f"failed to close '{target}'.")
+    for _ in range(6):
+        running = _app_running(target)
+        if running is None:
+            return ("error", f"asked {target} to quit, but couldn't confirm it closed.")
+        if not running:
+            return ("ok", f"Closed {target}.")
+        time.sleep(0.5)
+    return ("error", f"{target} is still open. It may be asking about unsaved work; check it on screen.")
+
+
 def _execute_macos(action: str, args: dict) -> tuple[str, str]:
     if action == "open_app":
         target = args["target"]
@@ -194,12 +268,7 @@ def _execute_macos(action: str, args: dict) -> tuple[str, str]:
         return ("ok", f"Opened {target}.")
 
     if action == "close_app":
-        target = args["target"]
-        script = f'quit app "{target}"'
-        result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
-        if result.returncode != 0:
-            return ("error", result.stderr.strip() or f"failed to close '{target}'.")
-        return ("ok", f"Closed {target}.")
+        return _close_app_politely(args["target"])
 
     if action == "create_file":
         path = Path(args["path"])
@@ -226,6 +295,17 @@ def _execute_macos(action: str, args: dict) -> tuple[str, str]:
 
     if action == "click_menu_item":
         return menu_actions.click_menu_item(args["app"], args["menu_path"])
+
+    if action == "system_volume":
+        return system_volume.run(args["op"], args.get("level"))
+    if action == "type_text":
+        return app_controls.type_text(args["app"], args["text"])
+    if action == "press_keys":
+        return app_controls.press_keys(args["app"], args["keys"])
+    if action == "click_button":
+        return app_controls.click_button(args["app"], args["name"])
+    if action == "scroll":
+        return app_controls.scroll(args["app"], args["direction"], args.get("amount", 3))
 
     return ("error", f"unknown action '{action}'.")
 

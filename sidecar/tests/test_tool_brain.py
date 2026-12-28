@@ -96,7 +96,7 @@ def test_model_without_tools_is_unsupported(monkeypatch):
             return {"capabilities": ["completion"]}
         return {"message": {"content": json.dumps({"reply": "hi", "commands": []})}}
     monkeypatch.setattr(llm_providers, "_ollama_request", fake)
-    out = brain.respond_with_tools("hello", LLM, {"enabled": True})
+    out = brain.respond_with_tools("check my disk", LLM, {"enabled": True})
     assert out["toolbox"]["state"] == "unsupported"
     assert out["reply"] == "hi"
 
@@ -114,7 +114,7 @@ def test_disabled_uses_plain_brain(monkeypatch):
         assert path != "/api/show"
         return {"message": {"content": json.dumps({"reply": "plain", "commands": []})}}
     monkeypatch.setattr(llm_providers, "_ollama_request", fake)
-    out = brain.respond_with_tools("hello", LLM, {"enabled": False})
+    out = brain.respond_with_tools("what is a monad", LLM, {"enabled": False})
     assert out["toolbox"]["state"] == "disabled" and out["reply"] == "plain"
 
 

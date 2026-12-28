@@ -63,6 +63,10 @@ class ToolBoxUnavailable(Exception):
     """ToolBox isn't reachable (not running, wrong address, refused)."""
 
 
+class ToolBoxTimeout(ToolBoxUnavailable):
+    """A call given a time limit didn't finish in it."""
+
+
 def _toolbox_home() -> Path:
     return Path(os.getenv("TOOLBOX_HOME", Path.home() / ".toolbox")).expanduser()
 
@@ -90,7 +94,7 @@ def fetch_status(base_url: str, timeout: float = 2.0) -> dict:
         raise ToolBoxUnavailable(f"ToolBox unreachable at {base_url}: {e}") from e
 
 
-def result_to_text(result: Any) -> tuple[str, bool]:
+def result_to_text(result: Any, max_chars: int = MAX_RESULT_CHARS) -> tuple[str, bool]:
     """Flatten an MCP CallToolResult into (text, is_error) for the LLM."""
     is_error = bool(getattr(result, "is_error", False))
     parts: list[str] = []
@@ -104,8 +108,8 @@ def result_to_text(result: Any) -> tuple[str, bool]:
     if not parts and structured is not None:
         parts.append(json.dumps(structured, default=str))
     text = "\n".join(parts) or "(no output)"
-    if len(text) > MAX_RESULT_CHARS:
-        text = text[:MAX_RESULT_CHARS] + f"\n… (truncated, {len(text) - MAX_RESULT_CHARS} more chars)"
+    if len(text) > max_chars:
+        text = text[:max_chars] + f"\n… (truncated, {len(text) - max_chars} more chars)"
     return text, is_error
 
 
@@ -135,7 +139,11 @@ class ToolBoxClient:
 
     def _run(self, coro, timeout: float | None):
         fut = asyncio.run_coroutine_threadsafe(coro, self._loop)
-        return fut.result(timeout)
+        try:
+            return fut.result(timeout)
+        except TimeoutError:
+            fut.cancel()
+            raise
 
     async def _ensure(self, url: str):
         if self._connect_lock is None:
@@ -201,18 +209,22 @@ class ToolBoxClient:
         except Exception as e:  # noqa: BLE001
             raise ToolBoxUnavailable(f"ToolBox need() failed: {e!r}") from e
 
-    def call(self, url: str, tool: str, arguments: dict | None) -> tuple[str, bool, list[approvals.Approval]]:
+    def call(self, url: str, tool: str, arguments: dict | None, timeout: float | None = None,
+             max_chars: int = MAX_RESULT_CHARS) -> tuple[str, bool, list[approvals.Approval]]:
         """Run ``tool`` through ToolBox. Blocks for as long as an approval is
-        open. Returns (text, is_error, approvals opened during this call)."""
+        open. Returns (text, is_error, approvals opened during this call).
+        ``timeout`` is only for tools that never ask for approval."""
         before = approvals.snapshot_ids()
 
         async def go():
             session = await self._ensure(url)
             return await session.call_tool("call", {"tool": tool, "arguments": arguments or {}})
         try:
-            result = self._run(go(), None)
+            result = self._run(go(), timeout)
         except ToolBoxUnavailable:
             raise
+        except TimeoutError as e:
+            raise ToolBoxTimeout(f"{tool} didn't answer in time") from e
         except Exception as e:  # noqa: BLE001
             raise ToolBoxUnavailable(f"ToolBox call() failed: {e!r}") from e
         finally:
@@ -222,7 +234,7 @@ class ToolBoxClient:
             # promising an action that can no longer happen.
             for a in opened:
                 a.expire_if_pending(f"{tool.split('.')[0]} stopped waiting for an answer.")
-        text, is_error = result_to_text(result)
+        text, is_error = result_to_text(result, max_chars)
         return text, (is_error or _parse_tool_error(text)), opened
 
     def ping(self, url: str) -> None:

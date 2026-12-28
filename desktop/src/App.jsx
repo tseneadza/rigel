@@ -5,6 +5,7 @@ import SettingsPanel from "./components/SettingsPanel.jsx";
 import BrainChip from "./components/BrainChip.jsx";
 import ViewArea from "./components/ViewArea.jsx";
 import { openGlobeWindow } from "./godsEyeWindow.js";
+import { GLOBE_FRONT, ORB_CLICK, ORB_READY, focusRigel, globeOnTop, onOrb, sendToOrb } from "./globeOrb.js";
 import RunningApps from "./components/RunningApps.jsx";
 import ConversationControls from "./components/ConversationControls.jsx";
 import HistoryPanel from "./components/HistoryPanel.jsx";
@@ -40,8 +41,10 @@ import {
   onVoiceError,
   subscribeInEffect,
   looksLikeSpeech,
+  errorText,
   listenOnce,
   cancelListenOnce,
+  stopSpeaking,
 } from "./voice.js";
 
 // How often to check for ToolBox approvals while a reply is in flight, and
@@ -52,6 +55,10 @@ const TOOLBOX_STATUS_POLL_MS = 20000;
 // How many times to listen again for a spoken answer after a listen ends
 // with nothing usable (a cough, a click, silence), before "click to answer".
 const MAX_RELISTENS = 2; // re-listens after the first listen: 3 empty listens in total
+// Said once when a spoken request is still unanswered after this long. Quick
+// answers take up to about 3 seconds and should not be talked over.
+const WAIT_SPOKEN = "One moment.";
+const WAIT_SPOKEN_AFTER_MS = 3500;
 
 // Fallback only — used before orbConfig has loaded from the sidecar; the
 // real minimized size comes from orbConfig.min_diameter_px (Settings → Orb).
@@ -91,6 +98,7 @@ export default function App() {
   // a typed send finishing would otherwise un-guard the voice flow mid-way.
   const typedBusyRef = useRef(false);
   const voiceBusyRef = useRef(false);
+  const saidWaitRef = useRef(false); // said "One moment", still waiting for the reply
   const isBusy = () => typedBusyRef.current || voiceBusyRef.current;
 
   // ToolBox: approvals a server is waiting on (only possible while a /chat
@@ -117,6 +125,12 @@ export default function App() {
   const sawRecordingRef = useRef(false);  // that listen actually started recording
   const relistensRef = useRef(0);         // re-listens used for the current card
   const [toolboxStatus, setToolboxStatus] = useState(null);
+
+  // The orb over the globe: whether it's showing, a short message on it, and
+  // whether a listen was started by clicking it ("armed", then "recording").
+  const [globeInFront, setGlobeInFront] = useState(false);
+  const [orbNotice, setOrbNotice] = useState(null);
+  const talkRef = useRef(null);
 
   // P2: mute (wake-word listening on/off), New Chat, and history.
   const [micOn, setMicOn] = useState(true);
@@ -182,7 +196,7 @@ export default function App() {
         voiceConfigRef.current = config;
         if (config.enabled) {
           setVoiceEnabled(true).catch((err) => {
-            console.error("Voice not started (set it up in Settings → Voice):", err.message);
+            console.error("Voice not started (set it up in Settings → Voice):", errorText(err));
           });
         }
       })
@@ -196,7 +210,11 @@ export default function App() {
     () =>
       subscribeInEffect(onVoiceState, (payload) => {
         trackApprovalListening(payload.state);
+        trackClickToTalk(payload.state);
         if (payload.state === "idle" && isBusy()) return;
+        // Still working while saying "One moment": showing "speaking" would
+        // pop the shrunken window back open for a second.
+        if (payload.state === "speaking" && saidWaitRef.current && approvalsRef.current.length === 0) return;
         setOrbState(payload.state);
       }),
     []
@@ -208,6 +226,8 @@ export default function App() {
   useEffect(
     () =>
       subscribeInEffect(onTranscript, async ({ text, listen_once }) => {
+        const clickedToTalk = talkRef.current !== null;
+        talkRef.current = null;
         if (!looksLikeSpeech(text)) {
           console.warn("Dropped non-speech transcript:", text);
           setOrbState("idle");
@@ -224,10 +244,11 @@ export default function App() {
           else setOrbState("idle");
           return;
         }
-        // A listen-once recording is only ever an answer to a card. With no
-        // card waiting it's stray audio (live bug, 2026-11-22: Rigel's own
-        // spoken reply came back in as a message), never a new request.
-        if (listen_once) {
+        // Unless Tony clicked the orb, a listen-once recording is only ever
+        // an answer to a card. With no card waiting it's stray audio (live
+        // bug, 2026-11-22: Rigel's own spoken reply came back in as a
+        // message), never a new request.
+        if (listen_once && !clickedToTalk) {
           console.info("Dropped listen-once transcript with no approval waiting:", text);
           setOrbState("idle");
           return;
@@ -235,12 +256,21 @@ export default function App() {
         voiceBusyRef.current = true;
         setOrbState("thinking");
         setChatsInFlight((n) => n + 1);
+        // A slow reply is otherwise silence. Never over an approval question.
+        const waiting = setTimeout(() => {
+          if (approvalsRef.current.length > 0) return;
+          saidWaitRef.current = true;
+          speak(WAIT_SPOKEN, voiceConfigRef.current.tts_voice).catch(() => {});
+        }, WAIT_SPOKEN_AFTER_MS);
         try {
           const res = await sendChat(text);
+          clearTimeout(waiting);
           handleExchange(text, res, "voice");
         } catch (err) {
+          clearTimeout(waiting);
           handleExchange(text, { reply: `⚠ Rigel is offline (${err.message}).`, commands: [] }, "voice");
         } finally {
+          saidWaitRef.current = false;
           voiceBusyRef.current = false;
           setChatsInFlight((n) => n - 1);
         }
@@ -263,6 +293,44 @@ export default function App() {
   useEffect(() => {
     return installToggleHotkey(() => setManualMinimize((m) => !m));
   }, []);
+
+  // ── the orb over the globe ──────────────────────────────────────────
+  // A click listens without the wake phrase. While Rigel is talking it cuts
+  // the reply short first; while already listening it stops.
+  const orbStateRef = useRef(orbState);
+  orbStateRef.current = orbState;
+  async function handleOrbClick() {
+    const state = orbStateRef.current;
+    if (state === "thinking" || isBusy()) return;
+    if (state === "recording") {
+      talkRef.current = null;
+      await cancelListenOnce().catch(() => {});
+      return;
+    }
+    try {
+      if (state === "speaking") await stopSpeaking();
+      if (approvalsRef.current.length > 0) return await armListen();
+      talkRef.current = "armed";
+      await listenOnce();
+    } catch {
+      talkRef.current = null;
+      setOrbNotice("Voice is off");
+    }
+  }
+
+  // Silence, or a cancelled recording, ends in "idle" with no transcript.
+  function trackClickToTalk(state) {
+    if (talkRef.current === "armed" && state === "recording") talkRef.current = "recording";
+    else if (talkRef.current === "recording" && state === "idle") talkRef.current = null;
+  }
+
+  useEffect(() => subscribeInEffect((cb) => onOrb(ORB_CLICK, cb), handleOrbClick), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => subscribeInEffect((cb) => onOrb(GLOBE_FRONT, cb), setGlobeInFront), []);
+  useEffect(() => {
+    if (!orbNotice) return;
+    const timer = setTimeout(() => setOrbNotice(null), 4000);
+    return () => clearTimeout(timer);
+  }, [orbNotice]);
 
   // ── ToolBox approvals ───────────────────────────────────────────────
   // Poll while a reply is in flight; that's the only time a ToolBox server
@@ -446,6 +514,13 @@ export default function App() {
   }, []);
 
   function handleExchange(userMsg, res, source = "typed") {
+    // "Stop" has no reply to show or speak, so nothing else would take the
+    // orb off "thinking".
+    if (res.local === "stop") {
+      setTurns((prev) => [...prev, { role: "user", text: userMsg }]);
+      setOrbState("idle");
+      return;
+    }
     setTurns((prev) => [
       ...prev,
       { role: "user", text: userMsg },
@@ -457,7 +532,7 @@ export default function App() {
         cards: res.cards,
       },
     ]);
-    setOnline(true);
+    if (!res.local) setOnline(true); // a local answer says nothing about the sidecar
     if (res.toolbox?.state === "offline") {
       setToolboxStatus((st) => ({ ...(st || {}), state: "offline" }));
     }
@@ -468,7 +543,7 @@ export default function App() {
     // "open God's Eye View" from the brain or voice: open the globe window here.
     const globe = (res.commands || []).find((c) => c.action === "open_globe" && c.status === "done");
     if (globe) {
-      openGlobeWindow(globe.args?.url).catch((err) => {
+      openGlobeWindow(globe.args?.url, globe.args?.view).catch((err) => {
         console.error("Couldn't open the globe window:", err);
         setTurns((prev) => [...prev, { role: "rigel", text: `⚠ The globe window didn't open: ${err?.message || err}` }]);
       });
@@ -520,16 +595,20 @@ export default function App() {
     }
   }
 
-  const caption =
-    online === false
-      ? "Offline — start the sidecar."
-      : orbState === "recording"
-      ? "Listening…"
-      : orbState === "thinking"
-      ? "Working…"
-      : orbState === "speaking"
-      ? "Speaking…"
-      : "Standing by.";
+  const activity = { recording: "Listening…", thinking: "Working…", speaking: "Speaking…" }[orbState];
+  const caption = online === false ? "Offline — start the sidecar." : activity ?? "Standing by.";
+
+  // The orb over the globe shows words only when there is something to say.
+  const globeCaption = orbNotice ?? activity ?? (online === false ? "Offline" : "");
+  const globeShownRef = useRef(null);
+  globeShownRef.current = [orbState, globeCaption];
+  useEffect(() => {
+    sendToOrb(orbState, globeCaption).catch(() => {});
+  }, [orbState, globeCaption]);
+  useEffect(
+    () => subscribeInEffect((cb) => onOrb(ORB_READY, cb), () => sendToOrb(...globeShownRef.current).catch(() => {})),
+    []
+  );
 
   // Minimized to just the orb — no header, no console — either because
   // Rigel is working (automatic) or because the hotkey toggled it by hand.
@@ -551,6 +630,24 @@ export default function App() {
   // A ToolBox approval needs the console (its card and buttons), so Rigel
   // expands while one is waiting, even mid-reply or after ⌘⇧R.
   const awaitingApproval = toolboxApprovals.length > 0;
+  // The card is in Rigel's own window, which the globe covers.
+  const needsAnswer = toolboxApprovals.length + pendingCommands.length;
+  const cameForwardRef = useRef(false);
+  useEffect(() => {
+    if (!needsAnswer && cameForwardRef.current) {
+      cameForwardRef.current = false;
+      globeOnTop(true).catch(() => {});
+    }
+    if (!needsAnswer || !globeInFront) return;
+    cameForwardRef.current = true;
+    setManualMinimize(false);
+    focusRigel().catch(() => {});
+    // Only when something new needs an answer, not each time the globe comes forward.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsAnswer]);
+  useEffect(() => {
+    document.body.dataset.orbOnGlobe = globeInFront ? "true" : "false";
+  }, [globeInFront]);
   const minimized = (autoMinimized || manualMinimize) && !awaitingApproval;
   // Settings → Orb's size slider now covers the expanded/resting ("maximum")
   // size; its minimized ("minimum") size is separate, defaulting to the

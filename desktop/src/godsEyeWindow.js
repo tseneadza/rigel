@@ -9,6 +9,8 @@
  * It shows only the globe: `?embed=1` is the globe app's own bare view, with no
  * panels, HUD or voice controls, so the only voice is Rigel's.
  */
+import { openGlobeOrb } from "./globeOrb.js";
+
 const GLOBE_URL = "http://localhost:4173";
 const LABEL = "gods-eye";
 const BOUNDS_KEY = "rigel.godsEyeWindow";
@@ -99,10 +101,10 @@ export function bareGlobe(url) {
  * window is brought forward and moved to that view. Returns false outside Tauri,
  * and throws when the window can't be made.
  */
-export async function openGlobeWindow(url) {
+export async function openGlobeWindow(url, view) {
   if (!isTauri()) return false;
   try {
-    return await showGlobe(url);
+    return await showGlobe(url, view);
   } catch (err) {
     const { invoke } = await import("@tauri-apps/api/core");
     await invoke("globe_window_failed", { reason: String(err?.message || err) }).catch(() => {});
@@ -110,11 +112,24 @@ export async function openGlobeWindow(url) {
   }
 }
 
-async function showGlobe(url) {
+/** The globe is worth having without the orb, so a failure is only logged. */
+function addOrb(globe) {
+  openGlobeOrb(globe).catch((err) => console.error("Couldn't put Rigel's orb on the globe:", err));
+}
+
+/** Hands the open globe a view, which it flies to without reloading. */
+async function applyView(view) {
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("globe_show_view", { view });
+}
+
+async function showGlobe(url, view) {
   const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
   const open = await WebviewWindow.getByLabel(LABEL);
   if (open) {
-    if (url) {
+    addOrb(open);
+    if (view) await applyView(view);
+    else if (url) {
       const { invoke } = await import("@tauri-apps/api/core");
       await invoke("globe_navigate", { url: bareGlobe(url) });
     }
@@ -134,5 +149,7 @@ async function showGlobe(url) {
     win.once("tauri://error", (event) => reject(new Error(String(event.payload))));
   });
   rememberBounds(win).catch(() => {});
+  addOrb(win);
+  if (view?.follow?.cockpit) await applyView(view);   // the link only follows the plane
   return true;
 }

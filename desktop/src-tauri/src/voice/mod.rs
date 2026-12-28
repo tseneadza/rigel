@@ -37,7 +37,22 @@ static SPEECH_GATE: SpeechGate = SpeechGate {
     ended_at: Mutex::new(None),
 };
 
+/// True when what's playing is one of the user's own recordings.
+static PLAYING_TAKE: AtomicBool = AtomicBool::new(false);
+
+/// `tts_started`, for a recording: the listener must not act on the user's
+/// own "stop" coming back out of the speakers.
+pub fn take_started() {
+    PLAYING_TAKE.store(true, Ordering::SeqCst);
+    SPEECH_GATE.speaking.store(true, Ordering::SeqCst);
+}
+
+pub fn playing_take() -> bool {
+    PLAYING_TAKE.load(Ordering::SeqCst)
+}
+
 pub fn tts_started() {
+    PLAYING_TAKE.store(false, Ordering::SeqCst);
     SPEECH_GATE.speaking.store(true, Ordering::SeqCst);
 }
 
@@ -60,6 +75,18 @@ pub fn tts_blocks_listening() -> bool {
         .and_then(|g| *g)
         .map(|t| t.elapsed() < POST_SPEECH_COOLDOWN)
         .unwrap_or(false)
+}
+
+/// Set when the stop word is recorded or cleared, so a running listener loads
+/// the change without voice being switched off and on.
+static STOP_WORD_CHANGED: AtomicBool = AtomicBool::new(false);
+
+pub fn stop_word_changed() {
+    STOP_WORD_CHANGED.store(true, Ordering::SeqCst);
+}
+
+pub fn take_stop_word_changed() -> bool {
+    STOP_WORD_CHANGED.swap(false, Ordering::SeqCst)
 }
 
 /// "Record the next utterance without waiting for the wake word" — set by
@@ -93,8 +120,26 @@ pub fn take_cancel_listen_once() -> bool {
 /// UI sets it, and syncs it from the sidecar setting on launch.
 static WAKE_WORD_MUTED: AtomicBool = AtomicBool::new(false);
 
+/// Set while a phrase is being recorded in Settings; kept apart from the
+/// user's own mute so that finishing never unmutes on their behalf.
+static WAKE_WORD_PAUSED: AtomicBool = AtomicBool::new(false);
+
+pub struct WakeWordPause;
+
+/// The listener ignores the wake word until the returned guard is dropped.
+pub fn pause_wake_word() -> WakeWordPause {
+    WAKE_WORD_PAUSED.store(true, Ordering::SeqCst);
+    WakeWordPause
+}
+
+impl Drop for WakeWordPause {
+    fn drop(&mut self) {
+        WAKE_WORD_PAUSED.store(false, Ordering::SeqCst);
+    }
+}
+
 pub fn wake_word_muted() -> bool {
-    WAKE_WORD_MUTED.load(Ordering::SeqCst)
+    WAKE_WORD_MUTED.load(Ordering::SeqCst) || WAKE_WORD_PAUSED.load(Ordering::SeqCst)
 }
 
 #[tauri::command]
@@ -142,6 +187,15 @@ mod wake_mute_tests {
     #[test]
     fn wake_word_mute_flag_round_trips() {
         voice_set_wake_word_muted(true);
+        assert!(wake_word_muted());
+        voice_set_wake_word_muted(false);
+        assert!(!wake_word_muted());
+        // Same test, because tests share the flags: recording a phrase pauses
+        // the wake word, and ends without lifting the user's own mute.
+        let pause = pause_wake_word();
+        assert!(wake_word_muted());
+        voice_set_wake_word_muted(true);
+        drop(pause);
         assert!(wake_word_muted());
         voice_set_wake_word_muted(false);
         assert!(!wake_word_muted());

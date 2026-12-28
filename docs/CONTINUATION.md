@@ -32,7 +32,117 @@ Cloud session (`claude/loving-franklin-xxrh1z`) with Tony's Mac attached. Docs a
 
 ---
 
-## Rigel can use all of God's Eye View, and "show those on the globe" works (2026-12-24, in review)
+## Rigel's orb on the globe, with click to talk (2026-12-25, not yet run on the Mac)
+## Voice: smoother back-and-forth (2026-12-25, on top of PR 16 at 898ac3f, not pushed)
+
+- DONE: small talk without the tool instructions, model kept loaded 30 minutes, a spoken "One moment." after 3.5 s, a local-model timing log, globe words in the speech hint. Details and measurements: `docs/features/voice-pipeline.md`, "Keeping a Conversation Moving".
+- DONE: raw JSON and tool-call text no longer reach the user, and a result claimed after every tool call failed is replaced with a plain failure (`sidecar/tests/test_plain_replies.py`, real examples).
+- VERIFIED (Linux container): `cargo test --lib voice::` 35 passed, 6 ignored; desktop vitest 166 passed; `vite build` passes; sidecar 435 passed, 62 failed, all 62 because `toolbox_approvals` is not installed there (the same 62 fail without this work).
+- NOT FIXED: requests that need a tool are as slow as before with the local model.
+- NOT VERIFIED: how much faster small talk is with the real model, and whether the longer speech hint helps or leaks into transcripts.
+- NEXT: read `brain-timing.log` after a few tool requests. If most of the time goes on reading, shorten the tool instructions. Follow-ups without the wake phrase need Tony's OK on a mockup first.
+
+## Voice: fast routes and a stop word (2026-12-25, branch claude/project-thread-ryppf7, PR 16, from main 50878fd)
+
+Tony asked to see the orb while the globe window is in front, and to talk to Rigel from there. He approved the mockup (`orb-on-globe-v1.html`, vault `Projects/rigel/Mockups/`) with one change: a click on the orb listens without the wake phrase. Built on top of PR #17 and the exit fix below.
+
+**Done**
+- `globeOrb.js`, `GlobeOrb.jsx`, `capabilities/globe-orb.json` (new): a 130 px see-through window (`globe-orb`), a child of the globe's. The main window sends it Rigel's state; it sends back clicks and whether the globe is in front. Dragging it settles it in the nearest corner, which is remembered.
+- `App.jsx`: a click arms one listen-once, and only that transcript is taken as a request. Any other listen-once with no approval waiting is still dropped (the 2026-11-22 bug). A click while Rigel talks cuts the reply short and listens; a click on a listen started by a click stops it.
+- An approval brings Rigel's window in front, and the globe stops floating above everything until it's answered.
+- Rigel's minimized orb hides while the globe's orb shows. `exit_log.rs` closes the orb with the globe, or it would keep the app running.
+
+**Verified (cloud container):** 154 desktop tests. In a cut-down Tauri app on Linux with the real UI, a stub globe page and a stub `voice_listen_once`: the orb shows, changes with the voice state, a click asks for a listen and leaves the globe in front, a drag settles in the corner and is remembered, it moves with the globe, and closes with it. The macOS code is type-checked only. On Linux the orb's window came out 200 px, not 130.
+
+**Not verified, check on the Mac:** the orb over a full-screen globe; one click (not two) starts listening and the globe stays in front; real microphone, click to reply; the wake phrase with the globe in front; dragging; switching between the two windows.
+- DONE: `desktop/src/voiceRoutes.js`. Whole-sentence routes run before the brain, in `sendChat` (`api.js`), for typed and spoken input: stop ("stop", "wait", "be quiet", "that's enough", optional "Rigel,"), time, date. These turns never reach the sidecar, so they are not in the saved chat history.
+- DONE: stop word. Settings > Voice records it in three takes (mockup `docs/mockups/voice/stop-word-enroll-v1.html`, approved by Tony 2026-12-25), saved as `~/.rigel/stopword.rpw`. `listener.rs` runs a second rustpotter detector only while Rigel speaks; a hit calls `tts::cut_speech` and starts no recording. A running listener picks up a new or cleared stop word by itself. With none trained, the listener behaves as before.
+- VERIFIED (Linux container, not the Mac): the desktop crate compiles and `cargo test --lib voice::` passes (35, 6 ignored); desktop vitest 165 of 166 pass, and the one failure (`press_ToolBoxLive.test.jsx`, "a failing or throwing open command", untouched by this branch) passed when that file was rerun. It fails now and then; the likely cause, not confirmed, is the test sending its message before the view has started listening; `vite build` passes. No test covers the detector hearing a real stop word.
+- SEEN ONCE: 1 of 156 desktop tests failed in one run and passed in the next 17; the output was not kept, so the test is unknown.
+- FIXED after Tony's first try on the Mac (2026-12-25): recording the stop word or wake word kept failing, with a bare "⚠". The recording commands ran on the main thread, so the dialog froze and never showed "say it now" (Tony: "I never saw the prompts"); they are now `command(async)`. Native errors are plain strings, and the dialog read `.message`; it now uses `errorText()`. The wake word is also paused while a phrase is being recorded.
+- DONE: playback of the recorded takes in Settings > Voice (mockup `hear-recordings-v1`, approved by Tony 2026-12-25; spec in the vault). Not run on the Mac, so no take has been heard through real speakers yet, and nothing has shown that playing "stop" leaves the listener alone.
+- NOT VERIFIED: that fix on the Mac, and the stop word itself.
+- NEXT, on the Mac: (1) build and install the branch; (2) record a stop word; (3) say it during a long reply, and check it cuts off; (4) let Rigel talk without interrupting, and check it never cuts itself off; (5) the mid-sentence pause check in `docs/features/voice-pipeline.md`.
+- The end-of-speech wait is still 1.2 s. Shortening it was an idea, not agreed.
+
+---
+
+## Short globe follow-ups answered in code (2026-12-25, not yet run on the Mac)
+
+On the Mac these went to the local model: slow, sometimes wrong, and once raw tool text. Sidecar only, on top of the two entries' patches below.
+
+**Done** (`globe_intents.py`)
+- "What about Paris?", "and Paris?": repeats the last globe request that named a place, of any kind, for the new place. If it wasn't written as a name and the globe doesn't know it ("what about lunch"), it goes to the model.
+- "Show me that one", "that flight", "follow it": the one result there is. With several, Rigel asks which and takes a bare "DAL60", "Delta 60" or "the first one" as the answer. "The nearest one" and "the second one" work directly.
+- "Yes" only confirms the place Rigel asked about in the turn before. Otherwise, in a globe conversation, Rigel says it hasn't asked anything, unless the model's last reply asked or offered something ("if you'd like", "let me know"): then "yes" goes to the brain with its tools. "No" to a place Rigel asked about asks for a better one.
+
+**Verified (cloud container):** `test_globe_follow_ups.py` through `respond_with_tools`, with a stub globe and a stub model that must not be called.
+
+---
+
+## Globe requests misheard in the combined test (2026-12-25, not yet run on the Mac)
+
+Five requests from Tony's voice test went to the model, and one was answered with a flight left over from an earlier search (FFT2899, when he had asked about Accra). On top of PR #17, sidecar only.
+
+**Done**
+- A place that can't be found is said so, with no card, and "those" no longer means the results before it. A misheard capital is matched by its consonants ("a craw ganna", "Accra Gana": Accra, Ghana), only when the globe doesn't know the place or the words can't be one (`capitals.py`).
+- "Try again" repeats the last request that named a place; "try again, Lagos" repeats it there.
+- "Track in 728 AM" is N728AM only when that is the one flight in the last results ending that way. Otherwise Rigel asks which flight.
+- "Tell me the aircraft in God's Eye View" turns the flights layer on.
+- The model can't look up a flight that wasn't named in the message, unless the message points back ("that one") or it found the flight in the same turn.
+
+- Added after a retest on the Mac: the globe's place search finds something for almost any name ("Accra Gana" gave Via Acciaioli in Comacchio, Italy). So a capital with its country, close to the right spelling, is corrected before every lookup, the model's included. If the place found shares no word with the name, Rigel gives no results and says what it found; "yes" accepts it, "try again" and a place replaces it.
+
+**Verified (cloud container):** the exact phrases from the log, in tests with a stub globe (`test_globe_misheard.py`), using the globe's own sentences as read from the Mac. 504 sidecar tests pass; 62 fail for lack of ToolBox's `toolbox_approvals`, as before.
+
+**Not verified:** by voice or against the live globe. A name that matches a real place elsewhere is still taken: "Bombay" is a town in New York to the globe. The free place search refuses quick bursts of lookups for a while ("The tool failed; try again later").
+
+---
+
+## Street level, cockpit and full zoom on the globe (2026-12-25, in review)
+
+Branch `claude/project-thread-3zokrm`, from main at 50878fd (rigel PRs #14 and #15 are merged). Covers what Tony's voice test missed.
+
+**Done**
+- Street level, cockpit view, "zoom in as far as you can go", and the misheard wordings from the Mac's log are matched in `sidecar/globe_intents.py`. Phrases and limits: `docs/features/gods-eye-view.md`.
+- `sidecar/street_level.py` (new) finds the nearest free street-level photo.
+- An open globe window now gets each view as a message (`globe_show_view` in `globe_link.rs`), not a link. Both the sidecar and the desktop app changed, so the app must be rebuilt.
+- A globe request can no longer leave a menu-click approval behind (`brain.respond_with_tools`).
+
+**Verified (cloud container)**
+- Real photo lookups: Atlanta, Paris, Times Square, Denver, Tokyo, London and San Francisco each had one within 200 m; the mid-Atlantic had none.
+- Tony's phrases through the real bridge, then the resulting views in the real globe app in headless Chromium with one stand-in plane: street level, leaving it, cockpit, leaving it, street level from the cockpit, whole earth.
+- Rigel's own window code in a cut-down Tauri app on Linux: a new window opens on the photo, and an open one moves by message.
+- Tests: sidecar 436 passed, 62 failed, all `ModuleNotFoundError: toolbox_approvals` (lives in the ToolBox repo); desktop vitest 142 passed; `vite build` passes.
+
+**Not verified**
+- Anything on the Mac, by voice, or with a real live plane. Place lookup and quakes were stand-ins or blocked here.
+
+**Next**
+1. On the Mac: rebuild from this branch, quit `/Applications/Rigel.app`, and repeat Tony's phrases by voice.
+2. Tony hasn't answered: should "show me flights over X" move an open globe when the globe isn't named? Left as it was.
+3. The cockpit shows the globe's instruments and two panels. Hiding the panels would need a change to God's Eye View.
+
+---
+
+## Why Rigel "closed by itself", and a log line for every exit (2026-12-25, in review)
+
+**Found** in the Mac's system log (`log show`, process `app`, subsystem `com.apple.AppKit`): no stop from 23:33 to 02:28 local was a crash.
+- 23:53, 00:03 and 02:28: `terminate:` alone, which is the Quit menu item or Cmd+Q. At 23:53 the globe window was open; at 02:28 it had closed 2.6 s before. Who pressed it isn't recorded.
+- 23:33, 00:07 and 02:05: "Handling Quit AppleEvent", so another program (or the Dock) asked Rigel to quit. The sender isn't recorded.
+- Rigel can't have clicked its own Quit without an approval, and closing the globe window doesn't end the app.
+
+**Done**
+- `exit_log.rs` (new): with the globe window in front, Quit and Cmd+Q close only the globe; a second one quits Rigel. `Rigel.log` records "Rigel started", each window closing, and "Rigel exiting: <reason>". A log that ends without that line means the process was killed or crashed.
+- `vitest.setup.js`: the 5 `openGlobeWindow` tests failed on Node 26 because Node's own empty `localStorage` hides jsdom's.
+
+**Verified (cloud container):** in a cut-down Tauri app on Linux, closing the globe leaves the app running and closing the last window logs the reason. The macOS code is type-checked only. Desktop tests: 140 passed on Node 22 and on Node 26.5.0, where 5 had failed.
+
+**Not verified:** Cmd+Q and the new menu on the Mac.
+
+---
+
+## Rigel can use all of God's Eye View, and "show those on the globe" works (2026-12-24, merged 2026-12-25)
 
 Branch `claude/project-thread-3zokrm`, stacked on `feature/gods-eye-view-floating-windows` (PR #14). Tony approved mockup v2 (`gods-eye-view-floating-windows-v2.html`, in the vault's `Projects/rigel/Mockups/`): result cards beside the globe, for any result with a location.
 

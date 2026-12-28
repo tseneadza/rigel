@@ -8,7 +8,7 @@
 //! no network call, and no training data beyond what the user provides in
 //! this flow.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rustpotter::{WakewordRef, WakewordRefBuildFromFiles, WakewordSave};
@@ -37,6 +37,66 @@ fn rigel_dir() -> Result<PathBuf, String> {
 
 pub fn wakeword_model_path() -> Result<PathBuf, String> {
     Ok(rigel_dir()?.join("wakeword.rpw"))
+}
+
+/// The three takes behind a trained phrase, kept so they can be played back
+/// in Settings. They never leave this Mac.
+fn takes_dir(phrase: &str) -> Result<PathBuf, String> {
+    match phrase {
+        "rigel" | "stop" => Ok(rigel_dir()?.join("takes").join(phrase)),
+        _ => Err(format!("Unknown phrase {phrase:?}.")),
+    }
+}
+
+/// Where one take is saved, or None if it wasn't kept.
+pub fn take_path(phrase: &str, index: usize) -> Result<Option<PathBuf>, String> {
+    let path = takes_dir(phrase)?.join(format!("sample_{index}.wav"));
+    Ok((index < SAMPLES_NEEDED && path.exists()).then_some(path))
+}
+
+/// Swaps in the new takes. The old ones go first, even if the move then
+/// fails: they no longer match the phrase that was just trained.
+fn keep_takes(recorded: &Path, kept: &Path) -> std::io::Result<()> {
+    remove_dir(kept)?;
+    if let Some(parent) = kept.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::rename(recorded, kept)
+}
+
+fn remove_dir(dir: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// Keeps the stop word's debug copies from overwriting the wake word's.
+fn debug_name(phrase: &str, index: usize, kind: &str) -> String {
+    let tag = if phrase == "rigel" { String::new() } else { format!("{phrase}_") };
+    format!("enroll_{tag}{index}_{kind}.wav")
+}
+
+/// Deletes every recording of a phrase: the takes and the debug copies.
+fn delete_recordings(phrase: &str) -> Result<(), String> {
+    remove_dir(&takes_dir(phrase)?).map_err(|e| e.to_string())?;
+    let debug = rigel_dir()?.join("debug");
+    for i in 0..SAMPLES_NEEDED {
+        for kind in ["raw", "trimmed"] {
+            let _ = std::fs::remove_file(debug.join(debug_name(phrase, i, kind)));
+        }
+    }
+    Ok(())
+}
+
+/// How many takes can be played back: 0 for a phrase trained before they were kept.
+#[tauri::command]
+pub fn voice_take_count(phrase: String) -> Result<usize, String> {
+    let mut count = 0;
+    while take_path(&phrase, count)?.is_some() {
+        count += 1;
+    }
+    Ok(count)
 }
 
 fn write_wav(
@@ -165,9 +225,12 @@ pub fn trim_to_speech(samples: &[f32], sample_rate: u32, channels: u16) -> Optio
 
 /// Records `SAMPLES_NEEDED` utterances and builds+saves the wakeword
 /// reference. Emits `voice://enroll-progress` before each recording so the
-/// UI can prompt "say it now" with correct timing. Blocking — Tauri runs
-/// sync commands off the UI thread automatically.
-fn enroll(app: &AppHandle) -> Result<PathBuf, String> {
+/// UI can prompt "say it now" with correct timing. Blocking for about 12 s,
+/// so its commands must be `command(async)`: a plain sync command runs on the
+/// main thread and freezes the window, prompts included.
+fn enroll(app: &AppHandle, phrase: &str, model_path: PathBuf) -> Result<PathBuf, String> {
+    // Saying "Rigel" to record it must not also wake Rigel.
+    let _wake_word_paused = super::pause_wake_word();
     let tmp_dir = rigel_dir()?.join("enroll_tmp");
     std::fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
 
@@ -179,12 +242,12 @@ fn enroll(app: &AppHandle) -> Result<PathBuf, String> {
     for i in 0..SAMPLES_NEEDED {
         let _ = app.emit(
             "voice://enroll-progress",
-            serde_json::json!({ "stage": "ready", "index": i, "total": SAMPLES_NEEDED }),
+            serde_json::json!({ "phrase": phrase, "stage": "ready", "index": i, "total": SAMPLES_NEEDED }),
         );
         std::thread::sleep(PRE_ROLL);
         let _ = app.emit(
             "voice://enroll-progress",
-            serde_json::json!({ "stage": "recording", "index": i, "total": SAMPLES_NEEDED }),
+            serde_json::json!({ "phrase": phrase, "stage": "recording", "index": i, "total": SAMPLES_NEEDED }),
         );
 
         let audio = match capture::record_seconds(SAMPLE_SECONDS) {
@@ -229,13 +292,13 @@ fn enroll(app: &AppHandle) -> Result<PathBuf, String> {
         if let Ok(debug_dir) = rigel_dir().map(|d| d.join("debug")) {
             if std::fs::create_dir_all(&debug_dir).is_ok() {
                 let _ = write_wav(
-                    &debug_dir.join(format!("enroll_{i}_raw.wav")),
+                    &debug_dir.join(debug_name(phrase, i, "raw")),
                     &audio.samples,
                     audio.sample_rate,
                     audio.channels,
                 );
                 let _ = write_wav(
-                    &debug_dir.join(format!("enroll_{i}_trimmed.wav")),
+                    &debug_dir.join(debug_name(phrase, i, "trimmed")),
                     &trimmed.samples,
                     audio.sample_rate,
                     audio.channels,
@@ -246,30 +309,69 @@ fn enroll(app: &AppHandle) -> Result<PathBuf, String> {
     }
 
     let wakeword = WakewordRef::new_from_sample_files(
-        "rigel".to_string(),
+        phrase.to_string(),
         None,
         None,
         sample_paths,
         MFCC_SIZE,
     );
+    let saved = wakeword.map_err(|e| e.to_string()).and_then(|w| {
+        w.save_to_file(&model_path.to_string_lossy()).map_err(|e| e.to_string())
+    });
+    if saved.is_ok() {
+        // The phrase works without its takes, so losing them isn't a failure.
+        if let Err(e) = takes_dir(phrase).and_then(|d| keep_takes(&tmp_dir, &d).map_err(|e| e.to_string())) {
+            log::warn!("enroll: couldn't keep the takes for playback: {e}");
+        }
+    }
     cleanup(&tmp_dir);
-    let wakeword = wakeword?;
-
-    let model_path = wakeword_model_path()?;
-    wakeword
-        .save_to_file(&model_path.to_string_lossy())
-        .map_err(|e| e.to_string())?;
+    saved?;
     Ok(model_path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn voice_enroll_wakeword(app: AppHandle) -> Result<(), String> {
-    let result = enroll(&app);
+    let result = wakeword_model_path().and_then(|p| enroll(&app, "rigel", p));
     let _ = app.emit(
         "voice://enroll-done",
-        serde_json::json!({ "ok": result.is_ok(), "error": result.as_ref().err() }),
+        serde_json::json!({ "phrase": "rigel", "ok": result.is_ok(), "error": result.as_ref().err() }),
     );
     result.map(|_| ())
+}
+
+/// Path of the stop word reference, next to the wake word. Stop is only
+/// listened for while Rigel is speaking (see listener.rs).
+pub fn stopword_model_path() -> Result<PathBuf, String> {
+    Ok(rigel_dir()?.join("stopword.rpw"))
+}
+
+/// Enrolls the stop word with the same three takes as the wake word.
+#[tauri::command(async)]
+pub fn voice_enroll_stopword(app: AppHandle) -> Result<(), String> {
+    let result = stopword_model_path().and_then(|p| enroll(&app, "stop", p));
+    if result.is_ok() {
+        super::stop_word_changed();
+    }
+    let _ = app.emit(
+        "voice://enroll-done",
+        serde_json::json!({ "phrase": "stop", "ok": result.is_ok(), "error": result.as_ref().err() }),
+    );
+    result.map(|_| ())
+}
+
+#[tauri::command]
+pub fn voice_stopword_status() -> Result<bool, String> {
+    Ok(stopword_model_path()?.exists())
+}
+
+#[tauri::command]
+pub fn voice_clear_stopword() -> Result<(), String> {
+    let path = stopword_model_path()?;
+    if path.exists() {
+        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+    }
+    super::stop_word_changed();
+    delete_recordings("stop")
 }
 
 #[tauri::command]
@@ -329,6 +431,28 @@ mod tests {
     }
 
     #[test]
+    fn new_takes_replace_old_ones_entirely() {
+        let root = std::env::temp_dir().join(format!("rigel-takes-{}", std::process::id()));
+        let (recorded, kept) = (root.join("tmp"), root.join("takes").join("stop"));
+        std::fs::create_dir_all(&recorded).unwrap();
+        std::fs::create_dir_all(&kept).unwrap();
+        std::fs::write(kept.join("sample_2.wav"), "old").unwrap();
+        std::fs::write(recorded.join("sample_0.wav"), "new").unwrap();
+
+        super::keep_takes(&recorded, &kept).unwrap();
+        assert_eq!(std::fs::read(kept.join("sample_0.wav")).unwrap(), b"new");
+        assert!(!kept.join("sample_2.wav").exists());
+        assert!(!recorded.exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn only_known_phrases_have_takes() {
+        assert!(super::take_path("../debug", 0).is_err());
+        assert!(super::take_path("stop", super::SAMPLES_NEEDED).unwrap().is_none());
+    }
+
+    #[test]
     fn rejects_silence_only_sample() {
         let sr = 16000;
         let raw = synth(sr, 2500, 0, 0);
@@ -349,7 +473,7 @@ pub fn voice_clear_wakeword() -> Result<(), String> {
     if path.exists() {
         std::fs::remove_file(&path).map_err(|e| e.to_string())?;
     }
-    Ok(())
+    delete_recordings("rigel")
 }
 
 #[cfg(test)]

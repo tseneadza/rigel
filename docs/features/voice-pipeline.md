@@ -25,6 +25,7 @@ speech. No accounts, no network calls, no audio leaves the machine.
   it transcribes and thinks, then **"Speaking…"** while the reply plays.
 - **Rigel is deaf while it talks.** Wake-word detection is muted for the
   duration of a spoken reply plus 0.7 s, so it can't hear itself.
+  The one exception is the [stop word](#stop-word), if you recorded one.
 - **Typed replies stay silent** unless you tick *Also speak replies to
   typed messages*. Voice-initiated replies are always spoken.
 - **Voice picker:** any installed macOS voice (`say -v ?`). The default,
@@ -149,6 +150,25 @@ await speak("Hello there", "Samantha");
   - [ ] Whispered / raised voice.
   - [ ] TV or music in the room.
   - [ ] Mic permission denied → clear in-app message.
+  - [ ] Mid-sentence pause: say "Rigel, open … (pause about one second) … Safari". It must reach Rigel as one sentence, not be cut at the pause.
+  - [ ] Stop while Rigel is talking, typed: type "stop" during a reply. The speech stops at once and nothing more is spoken.
+  - [ ] Stop word, spoken during a long reply: the speech stops, and nothing is recorded or sent.
+  - [ ] Echo: with a stop word recorded, Rigel gets through several long replies without cutting itself off.
+  - [ ] Playback: record the stop word, then play each take. Each one is heard, its button lights up while it plays, and it neither wakes nor stops Rigel.
+  - [ ] Fast routes: "what time is it" and "what's the date" answer at once with no model. A longer sentence that mentions the time still goes to the brain.
+
+## Fast Routes (no model)
+`desktop/src/voiceRoutes.js` answers a few whole sentences in the browser before the brain sees them. Typed and spoken input both pass through it, via `sendChat` in `api.js`.
+- **stop**: "stop", "stop talking", "wait", "be quiet", "that's enough" (optionally after "Rigel,"). Cuts the current reply through `stopSpeaking()`. Nothing is spoken afterwards.
+- **time**: "what time is it". **date**: "what's the date", "what day is it".
+
+These turns never reach the sidecar, so they are not in the saved chat history.
+
+## Stop Word
+Say it while Rigel is talking to cut the reply off. Record it in Settings > Voice (three takes, like the wake phrase); it is saved as `~/.rigel/stopword.rpw`. The listener checks for it only while Rigel speaks, and a hit starts no recording. With no stop word recorded, Rigel stays deaf while it talks.
+
+## Hearing Your Recordings
+Settings > Voice has a play button for each of the three takes behind the wake word and the stop word. The takes are saved as `~/.rigel/takes/{rigel,stop}/sample_N.wav`, trimmed as Rigel learned them, and never leave the Mac. Recording again replaces them; Clear deletes them and their debug copies. A word trained before this was added has no takes to play, and the dialog says so. The listener ignores the microphone while a take plays, including the stop word.
 
 ## Known Limitations
 - Wake word is speaker- and mic-specific: re-record if you switch mics
@@ -158,6 +178,21 @@ await speak("Hello there", "Samantha");
 - Enrollment and listening both open the default input; don't enrol while
   listening is on (Settings handles this by design order, not by lock).
 - The permission-denied state has no dedicated UI yet.
+
+## Keeping a Conversation Moving
+Measured from Tony's Mac log, 2026-12-25 (52 spoken replies): speech-to-text took about 1 s; the reply took a median of 5 s and over a minute for the slowest tenth.
+
+- **Small talk is answered in code** (`sidecar/small_talk.py`). Greetings, thanks and "how are you" get one of a few written replies, never the same one twice running. Every sentence has to be small talk; anything else takes the usual path. Jokes go to the plain brain, without the tool instructions.
+- **Weather is answered in code** (`sidecar/weather.py`). The question picks the ToolBox tool (`weatherapi.get_current_weather` or `get_forecast`), and every figure in the reply comes from its result. A failed lookup says so. With no place named, Rigel asks "Which city?". "What about London?" and "and tomorrow?" work for three minutes. Fahrenheit unless Celsius is asked for. Questions it can't read clearly still go to the model.
+- **Rain and the time elsewhere** (also `weather.py`). "When will it rain in Atlanta?" gives the first hour with a 50% chance or more, up to 7 days ahead. "What time is it in Tokyo?" uses the city's time zone.
+- **Questions about Rigel** (`sidecar/about_self.py`): the model in use, status, ToolBox, version, whose Mac it is. Each answer comes from a setting or a check made then. What can't be checked is said.
+- **Claude usage** (`sidecar/claude_usage.py`) reads `claude-code-usage.get_claude_usage`: the plan limits if listed, otherwise today's cost. A line it can't read is left out.
+- **The local model stays loaded** for 30 minutes after each request (`DEFAULT_KEEP_ALIVE`; `OLLAMA_KEEP_ALIVE` overrides it). Ollama's own default is 5 minutes.
+- **No raw tool text** (`without_plumbing` in `sidecar/tool_brain.py`). JSON and talk about tool calls are removed from replies, unless the user asked about JSON or code. If every tool call failed and the reply claims a result anyway, Rigel says it didn't work.
+- **"One moment."** is spoken once if a spoken request has had no answer after 3.5 s, unless an approval question is waiting.
+- **`~/Library/Logs/com.tonyseneadza.rigel/brain-timing.log`** records load, read and write times for each local-model call. Counts and seconds only.
+- **The 1.2 s silence wait stays.** In nine saved recordings, pauses inside a sentence reached 1.13 s, so a shorter wait would cut Tony off.
+- **Speech hint** (`VOCAB_PROMPT` in `stt.rs`) includes the globe words. A transcript that only repeats three or more hint terms in the hint's order is dropped.
 
 ## Future Enhancements
 - Multi-word phrases / more enrollment samples for robustness.

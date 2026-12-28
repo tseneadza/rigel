@@ -62,7 +62,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from sidecar import approval_channel, approvals, brain, db, executor, gods_eye, llm_providers, toolbox_client
+from sidecar import about_self, approval_channel, approvals, brain, db, executor, gods_eye, llm_providers, toolbox_client, weather
 from sidecar.handlers import menu_actions, registry
 
 RIGEL_PORT = int(os.getenv("RIGEL_PORT", "5140"))
@@ -78,23 +78,25 @@ async def _lifespan(_app: FastAPI):
         approval_channel.channel().stop()
 
 
-app = FastAPI(title="Rigel Sidecar", version="0.1.0", lifespan=_lifespan)
+app = FastAPI(title="Rigel Sidecar", version=about_self.VERSION, lifespan=_lifespan)
 
 
-def _setup_approval_audit_log() -> None:
-    """Approval decisions go to their own file, so every approve, decline or
-    expiry can be traced to how it was given (click, voice or typed)."""
+def _setup_log_file(logger_name: str, filename: str) -> None:
     log_dir = Path.home() / "Library" / "Logs" / "com.tonyseneadza.rigel"
     log_dir.mkdir(parents=True, exist_ok=True)
-    audit = logging.getLogger("rigel.approvals")
-    if not any(isinstance(h, logging.FileHandler) for h in audit.handlers):
-        handler = logging.FileHandler(log_dir / "approvals.log", encoding="utf-8")
+    log = logging.getLogger(logger_name)
+    if not any(isinstance(h, logging.FileHandler) for h in log.handlers):
+        handler = logging.FileHandler(log_dir / filename, encoding="utf-8")
         handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
-        audit.addHandler(handler)
-    audit.setLevel(logging.INFO)
+        log.addHandler(handler)
+    log.setLevel(logging.INFO)
 
 
-_setup_approval_audit_log()
+# Approval decisions, so every approve, decline or expiry can be traced to how
+# it was given (click, voice or typed).
+_setup_log_file("rigel.approvals", "approvals.log")
+# How long the local model took to load, read and write each reply. No text.
+_setup_log_file("rigel.timing", "brain-timing.log")
 
 app.add_middleware(
     CORSMiddleware,
@@ -185,7 +187,7 @@ class MicWakeWordConfig(BaseModel):
 
 @app.get("/api/rigel/health")
 def health() -> dict:
-    return {"ok": True, "service": "rigel-sidecar", "version": "0.1.0"}
+    return {"ok": True, "service": "rigel-sidecar", "version": about_self.VERSION}
 
 
 @app.get("/api/rigel/state")
@@ -511,6 +513,7 @@ def list_conversations() -> dict:
 def new_conversation() -> dict:
     """New Chat (FR-15/FR-17). Older transcripts stay in history; nothing is deleted."""
     gods_eye.forget()
+    weather.forget()
     return {"ok": True, "id": db.start_new_conversation()}
 
 

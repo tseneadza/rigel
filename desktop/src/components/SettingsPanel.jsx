@@ -19,9 +19,17 @@ import {
 import {
   listTtsVoices,
   speak,
+  errorText,
+  getTakeCount,
+  playTake,
+  stopSpeaking,
+  onVoiceState,
   enrollWakeword,
   getWakewordStatus,
   clearWakeword,
+  enrollStopword,
+  getStopwordStatus,
+  clearStopword,
   onEnrollProgress,
   getSttModelStatus,
   downloadSttModel,
@@ -72,6 +80,11 @@ export default function SettingsPanel({ open, onClose, orbConfig, onOrbConfigCha
   const [voiceSaveState, setVoiceSaveState] = useState(null); // null | "saving" | "saved" | "error"
   const [wakewordTrained, setWakewordTrained] = useState(false);
   const [enrollState, setEnrollState] = useState(null); // null | {stage, index, total} | {stage:"error", message}
+  const [stopwordTrained, setStopwordTrained] = useState(false);
+  const [stopEnrollState, setStopEnrollState] = useState(null); // same shape as enrollState, for the stop word
+  const [takes, setTakes] = useState({}); // phrase -> how many recordings can be played
+  const [playing, setPlaying] = useState(null); // null | {phrase, index}
+  const [takeError, setTakeError] = useState(null); // null | {phrase, message}
   const [sttModelReady, setSttModelReady] = useState(false);
   const [modelDownload, setModelDownload] = useState(null); // null | {stage, error?}
   const [voiceEnableError, setVoiceEnableError] = useState(null);
@@ -102,6 +115,7 @@ export default function SettingsPanel({ open, onClose, orbConfig, onOrbConfigCha
     if (!open) return;
     setVoiceSaveState(null);
     setEnrollState(null);
+    setStopEnrollState(null);
     setVoiceEnableError(null);
     // Show the checkbox as the listener actually *is*, not as the saved
     // config says: the toggle applies immediately (below), so the two can
@@ -117,6 +131,10 @@ export default function SettingsPanel({ open, onClose, orbConfig, onOrbConfigCha
       .catch(() => {});
     listTtsVoices().then(setTtsVoices).catch(() => setTtsVoices([]));
     getWakewordStatus().then(setWakewordTrained).catch(() => setWakewordTrained(false));
+    refreshTakes("rigel");
+    refreshTakes("stop");
+    setTakeError(null);
+    getStopwordStatus().then(setStopwordTrained).catch(() => setStopwordTrained(false));
     getSttModelStatus().then(setSttModelReady).catch(() => setSttModelReady(false));
   }, [open]);
 
@@ -153,7 +171,7 @@ export default function SettingsPanel({ open, onClose, orbConfig, onOrbConfigCha
     try {
       await downloadSttModel();
     } catch (err) {
-      setModelDownload({ stage: "error", error: err.message });
+      setModelDownload({ stage: "error", error: errorText(err) });
     }
   }
 
@@ -167,12 +185,25 @@ export default function SettingsPanel({ open, onClose, orbConfig, onOrbConfigCha
       // config (and next launch) saying it's off.
       await saveVoiceConfig({ ...voiceConfig, enabled: checked });
     } catch (err) {
-      setVoiceEnableError(err.message);
+      setVoiceEnableError(errorText(err));
       updateVoiceConfig({ enabled: false });
     }
   }
 
-  useEffect(() => subscribeInEffect(onEnrollProgress, (payload) => setEnrollState(payload)), []);
+  useEffect(
+    () => subscribeInEffect(onVoiceState, ({ state }) => state === "idle" && setPlaying(null)),
+    []
+  );
+
+  // One event stream carries both phrases; events without a phrase are the wake word's (older builds).
+  useEffect(
+    () =>
+      subscribeInEffect(onEnrollProgress, (payload) => {
+        if (payload?.phrase === "stop") setStopEnrollState(payload);
+        else setEnrollState(payload);
+      }),
+    []
+  );
 
   function updateVoiceConfig(patch) {
     setVoiceConfig((prev) => ({ ...prev, ...patch }));
@@ -183,9 +214,10 @@ export default function SettingsPanel({ open, onClose, orbConfig, onOrbConfigCha
     try {
       await enrollWakeword();
       setEnrollState({ stage: "done" });
+      refreshTakes("rigel");
       setWakewordTrained(true);
     } catch (err) {
-      setEnrollState({ stage: "error", message: err.message });
+      setEnrollState({ stage: "error", message: errorText(err) });
     }
   }
 
@@ -193,6 +225,85 @@ export default function SettingsPanel({ open, onClose, orbConfig, onOrbConfigCha
     await clearWakeword().catch(() => {});
     setWakewordTrained(false);
     setEnrollState(null);
+  }
+
+  const refreshTakes = (phrase) =>
+    getTakeCount(phrase)
+      .catch(() => 0)
+      .then((n) => setTakes((prev) => ({ ...prev, [phrase]: n })));
+
+  async function toggleTake(phrase, index) {
+    setTakeError(null);
+    if (playing?.phrase === phrase && playing.index === index) {
+      await stopSpeaking().catch(() => {});
+      setPlaying(null);
+      return;
+    }
+    setPlaying({ phrase, index });
+    try {
+      await playTake(phrase, index);
+    } catch (err) {
+      setPlaying(null);
+      setTakeError({ phrase, message: errorText(err) });
+    }
+  }
+
+  // The recordings behind a trained phrase, or why there are none to play.
+  function renderTakes(phrase, trained) {
+    if (!trained || takes[phrase] == null) return null;
+    if (takes[phrase] === 0) {
+      return (
+        <p className="settings-hint">
+          The recordings behind this {phrase === "stop" ? "stop" : "wake"} word weren't kept. Record it again to be
+          able to hear them.
+        </p>
+      );
+    }
+    return (
+      <>
+        <div className="settings-row takes-row">
+          <span className="settings-hint">Your recordings:</span>
+          {Array.from({ length: takes[phrase] }, (_, i) => {
+            const on = playing?.phrase === phrase && playing.index === i;
+            return (
+              <button
+                key={i}
+                className={`reset-btn ${on ? "playing" : ""}`}
+                onClick={() => toggleTake(phrase, i)}
+                disabled={enrolling}
+                aria-label={`${on ? "Stop" : "Play"} ${phrase === "stop" ? "stop" : "wake"} word take ${i + 1}`}
+              >
+                {on ? "■" : "▶"} Take {i + 1}
+              </button>
+            );
+          })}
+        </div>
+        {takeError?.phrase === phrase && <p className="settings-hint warn">⚠ {takeError.message}</p>}
+      </>
+    );
+  }
+
+  // Both phrases record from the same microphone, so only one at a time.
+  const enrolling = [enrollState, stopEnrollState].some((s) =>
+    ["starting", "ready", "recording"].includes(s?.stage)
+  );
+
+  async function startStopEnroll() {
+    setStopEnrollState({ stage: "starting" });
+    try {
+      await enrollStopword();
+      setStopEnrollState({ stage: "done" });
+      refreshTakes("stop");
+      setStopwordTrained(true);
+    } catch (err) {
+      setStopEnrollState({ stage: "error", message: errorText(err) });
+    }
+  }
+
+  async function resetStopword() {
+    await clearStopword().catch(() => {});
+    setStopwordTrained(false);
+    setStopEnrollState(null);
   }
 
   async function saveVoice() {
@@ -451,16 +562,61 @@ export default function SettingsPanel({ open, onClose, orbConfig, onOrbConfigCha
                   <p className="settings-hint warn">⚠ {enrollState.message}</p>
                 )}
 
+                {renderTakes("rigel", wakewordTrained)}
+
                 <div className="settings-row">
                   <button
                     className="reset-btn"
                     onClick={startEnroll}
-                    disabled={["starting", "ready", "recording"].includes(enrollState?.stage)}
+                    disabled={enrolling}
                   >
                     {wakewordTrained ? "Re-record wake phrase" : "Record wake phrase"}
                   </button>
                   {wakewordTrained && (
                     <button className="reset-btn" onClick={resetWakeword}>
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="wakeword-enroll">
+                <p className="settings-hint">
+                  Stop word: {stopwordTrained ? "✅ trained" : "not set up yet. Say it while Rigel is talking to stop him."}
+                </p>
+
+                {stopEnrollState?.stage === "starting" && (
+                  <p className="settings-hint">Starting…</p>
+                )}
+                {stopEnrollState?.stage === "ready" && (
+                  <p className="settings-hint">
+                    Get ready… ({stopEnrollState.index + 1}/{stopEnrollState.total})
+                  </p>
+                )}
+                {stopEnrollState?.stage === "recording" && (
+                  <p className="settings-hint ok">
+                    🎙 Say your stop word now… ({stopEnrollState.index + 1}/{stopEnrollState.total})
+                  </p>
+                )}
+                {stopEnrollState?.stage === "done" && (
+                  <p className="settings-hint ok">Stop word saved.</p>
+                )}
+                {stopEnrollState?.stage === "error" && (
+                  <p className="settings-hint warn">⚠ {stopEnrollState.message}</p>
+                )}
+
+                {renderTakes("stop", stopwordTrained)}
+
+                <div className="settings-row">
+                  <button
+                    className="reset-btn"
+                    onClick={startStopEnroll}
+                    disabled={enrolling}
+                  >
+                    {stopwordTrained ? "Re-record stop word" : "Record stop word"}
+                  </button>
+                  {stopwordTrained && (
+                    <button className="reset-btn" onClick={resetStopword}>
                       Clear
                     </button>
                   )}

@@ -26,6 +26,8 @@ vi.mock("@tauri-apps/api/window", () => ({
   currentMonitor: async () => screen,
   availableMonitors: async () => [screen],
 }));
+vi.mock("../globeOrb.js", () => ({ openGlobeOrb: vi.fn(async () => {}) }));
+import { openGlobeOrb } from "../globeOrb.js";
 import { bareGlobe, besideRigel, onScreen, openGlobeWindow } from "../godsEyeWindow.js";
 
 const VIEW = "http://localhost:4173/#v=2&lat=33.75";
@@ -54,6 +56,14 @@ describe("openGlobeWindow", () => {
     expect(h.created[0].options).toMatchObject({ url: BARE, x: 612, y: 50 });
   });
 
+  it("puts Rigel's orb on the globe, and opens the globe even if that fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    openGlobeOrb.mockClear();
+    openGlobeOrb.mockRejectedValueOnce(new Error("no orb"));
+    expect(await openGlobeWindow(VIEW)).toBe(true);
+    expect(openGlobeOrb).toHaveBeenCalledTimes(1);
+  });
+
   it("says why when the window can't be made", async () => {
     h.error = "not allowed";
     await expect(openGlobeWindow(VIEW)).rejects.toThrow("not allowed");
@@ -75,6 +85,32 @@ describe("openGlobeWindow", () => {
     expect(h.invoke).toHaveBeenCalledWith("globe_navigate", { url: BARE });
     expect(h.open.setFocus).toHaveBeenCalled();
     expect(h.created).toEqual([]);
+  });
+});
+
+describe("a view from a tool", () => {
+  const cockpit = { layers: ["flights"], follow: { kind: "aircraft", id: "ad479d", cockpit: true } };
+  beforeEach(() => {
+    h.open = null;
+    h.error = null;
+    h.created.length = 0;
+    h.invoke.mockClear();
+    window.__TAURI_INTERNALS__ = {};
+  });
+  afterEach(() => delete window.__TAURI_INTERNALS__);
+
+  it("goes to an open window as a view, not a link", async () => {
+    h.open = { unminimize: vi.fn(async () => {}), setFocus: vi.fn(async () => {}) };
+    await openGlobeWindow(VIEW, cockpit);
+    expect(h.invoke.mock.calls).toEqual([["globe_show_view", { view: cockpit }]]);
+  });
+
+  it("enters the cockpit in a new window too, and otherwise lets the link do it", async () => {
+    await openGlobeWindow(VIEW, cockpit);
+    expect(h.invoke).toHaveBeenCalledWith("globe_show_view", { view: cockpit });
+    h.invoke.mockClear();
+    await openGlobeWindow(VIEW, { layers: [], follow: null });
+    expect(h.invoke).not.toHaveBeenCalled();
   });
 });
 

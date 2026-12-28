@@ -14,6 +14,24 @@ function describe(cmd) {
     const detail = Object.values(tool_args ?? {}).filter(Boolean).join(", ");
     return `${app_id}: ${label}${detail ? ` (${detail})` : ""}`.trim();
   }
+  if (cmd.action === "system_volume") {
+    const { op, level } = cmd.args;
+    return `system volume: ${op === "set" ? `set to ${level}` : op}`;
+  }
+  if (cmd.action === "type_text") {
+    const { app, text } = cmd.args;
+    return `${app}: type "${text}"`;
+  }
+  if (cmd.action === "press_keys") {
+    return `${cmd.args.app}: press ${cmd.args.keys}`;
+  }
+  if (cmd.action === "click_button") {
+    return `${cmd.args.app}: click the ${cmd.args.name} button`;
+  }
+  if (cmd.action === "scroll") {
+    const { app, direction, amount } = cmd.args;
+    return `${app}: scroll ${direction} ${amount}`;
+  }
   if (cmd.action === "click_menu_item") {
     const { app, menu_path } = cmd.args;
     return `${app}: ${(menu_path ?? []).join(" > ")}`.trim();

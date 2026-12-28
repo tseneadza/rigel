@@ -185,6 +185,11 @@ def respond(text: str, llm_config: dict | None = None) -> tuple[str, list[dict]]
     if running_apps_reply is not None:
         return (running_apps_reply, [])
 
+    from sidecar import app_control_intents
+    control_commands, control_note = app_control_intents.commands_for(text)
+    if control_commands or control_note:
+        return ((control_note or app_control_intents.reply_for(control_commands)), control_commands)
+
     reply, commands = _respond_via_provider(text, llm_config)
     if not commands:
         menu_commands, note = _menu_action_commands(text)
@@ -232,6 +237,7 @@ _GODS_EYE_SHOW_LAST = re.compile(
 
 
 _NAMES_GLOBE = re.compile(r"\bgod['\u2019]?s\s+eye\b|\bthe\s+globe\b", re.I)
+_MENU_WORDS = re.compile(r"\b(?:menu|click|press|select)\b", re.I)
 _NEEDS_TOOLBOX = re.compile(
     r"\b(?:e-?mails?|mail|messages?|text|slack|calendar|remind(?:er)?|notes?|files?|folders?|documents?|save|send|write|"
     r"git|github|repo|code|commit|log|logs|disk|memory|cpu|process(?:es)?|restart|install)\b", re.I)
@@ -254,15 +260,24 @@ def _gods_eye_answer(text: str) -> dict | None:
 
     text = _name_globe(text)
     if _GODS_EYE_OPEN.search(text):
+        globe_intents.new_subject()
         return {"reply": "Opening God's Eye View.",
                 "commands": [{"action": "open_globe", "args": {}}]}
 
-    if _GODS_EYE_SHOW_LAST.search(text):
+    if _GODS_EYE_SHOW_LAST.search(text) and not globe_intents.points_at_one(text):
+        globe_intents.new_subject()
         shown = gods_eye.show_last()
         return {"reply": shown["text"], "cards": [shown["card"]] if shown["card"] else [],
                 "commands": [gods_eye.open_command(shown["url"])] if shown["ok"] else []}
 
     return globe_intents.answer(text)
+
+
+# A question or an offer: "yes" to one has to reach the brain that can act on it.
+_WANTS_AN_ANSWER = re.compile(
+    r"\?|\bif\s+you(?:'d|\u2019d|\s+would)?\s+(?:like|want|prefer)\b|\blet\s+me\s+know\b|\b(?:just\s+)?say\s+(?:yes|the\s+word)\b|"
+    r"\b(?:do|would)\s+you\s+(?:want|like)\b|\bwant\s+me\s+to\b|\b(?:shall|should)\s+i\b", re.I)
+NO_ANSWER = "Sorry, I didn't come up with an answer to that. Could you say it another way?"
 
 
 def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict | None,
@@ -274,7 +289,7 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
     Ollama model can't do tool calls), or 'disabled'. Rigel's own
     deterministic answers and command intents behave exactly as in
     ``respond()``."""
-    from sidecar import gods_eye, tool_brain
+    from sidecar import about_self, claude_usage, globe_intents, gods_eye, small_talk, tool_brain, weather
     from sidecar.toolbox_client import ToolBoxUnavailable
 
     text = text.strip()
@@ -285,13 +300,42 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
         return out
 
     gods_eye_answer = _gods_eye_answer(text)
-    gods_eye.set_topic(gods_eye_answer is not None)
+    was_globe = gods_eye.in_conversation()
     if gods_eye_answer is not None:
+        gods_eye.set_topic(True)
         return {**out, **gods_eye_answer}
+
+    # A "yes" to nothing sent the model back to an earlier request (live, 2026-12-25).
+    said = next((h["content"] for h in reversed(history or []) if h.get("role") == "assistant"), "?")
+    if was_globe and globe_intents.is_yes(text) and not _WANTS_AN_ANSWER.search(said):
+        return {**out, "reply": globe_intents.NOTHING_ASKED}
 
     running_apps_reply = _running_apps_reply(text)
     if running_apps_reply is not None:
+        gods_eye.set_topic(False)
         return {**out, "reply": running_apps_reply}
+
+    if small_talk.is_small_talk(text):
+        gods_eye.set_topic(None)
+        if written := small_talk.reply(text):
+            return {**out, "reply": written}
+        reply, _ = _respond_via_provider(text, llm_config, small_talk.INSTRUCTIONS, history)
+        return {**out, "reply": tool_brain.without_plumbing(reply) or NO_ANSWER}
+
+    about_rigel = about_self.answer(text, llm_config, toolbox_config)
+    if about_rigel is not None:
+        return {**out, "reply": about_rigel}
+
+    looked_up = weather.answer(text, toolbox_config) or claude_usage.answer(text, toolbox_config)
+    if looked_up is not None:
+        gods_eye.set_topic(False)
+        return {**out, **looked_up}
+    # App-control phrases (type, press keys, click a button, scroll). Matched here too: this is the
+    # chat entry point, and it does not call respond(). Each command still needs approval.
+    from sidecar import app_control_intents
+    control_commands, control_note = app_control_intents.commands_for(text)
+    if control_commands or control_note:
+        return {**out, "reply": control_note or app_control_intents.reply_for(control_commands), "commands": control_commands}
 
     enabled = toolbox_config.get("enabled", True)
     supported = provider == "claude" or (
@@ -341,11 +385,15 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
     if reply is None:
         extra = TOOLBOX_OFFLINE_NOTE if out["toolbox"]["state"] == "offline" else ""
         reply, commands = _respond_via_provider(text, llm_config, extra, history)
+        reply = tool_brain.without_plumbing(reply, text) or NO_ANSWER
 
     # Menu-action fallback only when ToolBox didn't already handle the turn:
     # after a tool answered, a fuzzy menu note ("could be File > New File…")
     # is noise unrelated to what was asked (seen live 2026-11-15).
-    if not commands and not out["tool_steps"]:
+    # Nor for the globe: "zoom in as far as you can go" matched another app's
+    # Zoom In menu item and left an approval waiting (live 2026-12-25).
+    about_globe = bool(_NAMES_GLOBE.search(_name_globe(text))) or (was_globe and not _MENU_WORDS.search(text))
+    if not commands and not out["tool_steps"] and not about_globe:
         menu_commands, note = _menu_action_commands(text)
         commands = menu_commands
         if note:
@@ -355,7 +403,10 @@ def respond_with_tools(text: str, llm_config: dict | None, toolbox_config: dict 
     if len(opens) > 1:   # one window: keep the one with a view to open on
         keep = next((c for c in opens if c["args"].get("url")), opens[0])
         commands = [c for c in commands if c.get("action") != "open_globe" or c is keep]
-    gods_eye.set_topic(bool(opens) or any(str(s.get("tool")).startswith("gods-eye-view.") for s in out["tool_steps"]))
+    if opens or any(str(s.get("tool")).startswith("gods-eye-view.") for s in out["tool_steps"]):
+        gods_eye.set_topic(True)
+    else:
+        gods_eye.set_topic(False if commands or out["tool_steps"] else None)
     out["reply"], out["commands"] = reply, commands
     return out
 

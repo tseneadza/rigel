@@ -213,6 +213,8 @@ GODS_EYE_SHOW_LAST_TOOL = {
     "input_schema": {"type": "object", "properties": {}},
 }
 _GLOBE_WORDS = re.compile(r"\bgod['\u2019]?s[\s-]*eye\b|\bglobe\b", re.I)
+_POINTS_AT_EARLIER = re.compile(
+    r"\b(?:that|those|these|this|them|they|their|it|its|same|ones?|first|second|third|last|nearest|closest|highest|lowest|fastest)\b", re.I)
 GODS_EYE_KIT = [GODS_EYE_TOOLS_TOOL, GODS_EYE_CALL_TOOL, GODS_EYE_SHOW_LAST_TOOL, GODS_EYE_OPEN_TOOL]
 
 NUDGE = ("You haven't run any tool yet, so nothing has happened. If one of the tools toolbox_need returned "
@@ -240,11 +242,31 @@ class ToolStep:
         return asdict(self)
 
 
+# Every ToolBox tool on the macOS server is refused from toolbox_call unless its
+# canonical name (lower-case words joined by ".", e.g. "macos.listwindows") is on
+# this list. ToolBox doesn't ask Rigel's approval for these, so typing, clicks,
+# scrolling, keys and shell commands go only through Rigel's approval-gated app
+# commands. The list holds only tools that read the screen or pause; checked against
+# ToolBox's catalogue on 2026-12-25 (Snapshot and Wait). Everything else on the macos
+# server is refused: Click, Type, Scroll, Shortcut, Move, Shell, App, Desktop,
+# Notification, Scrape, and any name not on this list.
+MACOS_READ_ONLY_TOOLS: frozenset[str] = frozenset({"macos.snapshot", "macos.wait"})
+
+
+def refused_macos_tool(name: str) -> bool:
+    """True for a macOS-server ToolBox tool that isn't on ``MACOS_READ_ONLY_TOOLS``."""
+    parts = [p.lower() for p in re.split(r"[^A-Za-z0-9]+", str(name or "")) if p]
+    if not parts or parts[0] != "macos":
+        return False
+    return ".".join(parts) not in MACOS_READ_ONLY_TOOLS
+
+
 class _Runner:
     """Executes need/call against ToolBox and records steps."""
 
-    def __init__(self, base_url: str | None):
+    def __init__(self, base_url: str | None, asked: str | None = None):
         self.base_url = base_url      # None: no ToolBox this turn, only the globe
+        self.asked = asked            # what the user said, to check a flight against
         self.client = toolbox_client.client()
         self.steps: list[ToolStep] = []
         # Tool names toolbox_need actually returned this turn. toolbox_call is
@@ -298,6 +320,22 @@ class _Runner:
             return lambda started: self._gods_eye({"tool": tool, "arguments": arguments}, started)
         return None
 
+    def _old_flight(self, arguments: dict) -> bool:
+        """Whether this looks up a flight left over from an earlier turn. Live
+        (2026-12-25): asked about Accra, the model looked up FFT2899 from an
+        Atlanta search before it and answered with that."""
+        wanted = {str(arguments[k]).strip().lower() for k in ("callsign", "icao24") if arguments.get(k)}
+        if self.asked is None or not wanted or any(s.kind == "call" and s.status == "ok" for s in self.steps):
+            return False
+        if _POINTS_AT_EARLIER.search(self.asked):
+            return False
+        for row in (gods_eye.last() or {}).get("rows") or []:
+            names = {str(row[k]).strip().lower() for k in ("id", "icao24", "callsign") if row.get(k)}
+            wanted |= names if names & wanted else set()
+        said = re.sub(r"[^a-z0-9]", "", self.asked.lower())
+        numbers = {"".join(re.findall(r"\d+", name)) for name in wanted if re.fullmatch(r"[a-z]{1,3}\d{2,4}[a-z]{0,2}", name)}
+        return not any(name in said for name in wanted | numbers)   # "Delta 1480" is DAL1480
+
     def _gods_eye(self, args: dict, started: float) -> tuple[str, bool]:
         tool = str(args.get("tool") or "")
         arguments = _call_arguments(args)
@@ -306,7 +344,13 @@ class _Runner:
             return f"{tool!r} is not available. Use one of: {', '.join(offered)}.", True
         if not offered:
             return "God's Eye View's tools couldn't be read, so nothing was run.", True
+        if self._old_flight(arguments):
+            return ("The user didn't name that flight in this message, so it's from an earlier answer. Don't use it. "
+                    "Look up what they asked for now, or say you couldn't find it.", True)
         response = gods_eye.call_tool(tool, arguments)
+        if response.get("unsure_place"):
+            return (f"The place search found {response['unsure_place']}, which doesn't fit the name, so there is no answer. "
+                    "Tell the user what it found and ask for the place with its country or state. Don't report results for it.", True)
         ok = response["ok"]
         if ok:
             if tool == gods_eye.SHOW_TOOL:
@@ -388,6 +432,16 @@ class _Runner:
                     return (f"{tool!r} is not a tool name you got from toolbox_need, so it was not run. "
                             f"I looked it up for you; these are the real matches. Call toolbox_call again "
                             f"with one of these exact `tool` names and arguments matching its input_schema:\n{text}"), True
+            if refused_macos_tool(tool):
+                msg = (f"Not run: {tool} is a Mac tool from ToolBox, and ToolBox doesn't ask Rigel's approval "
+                       f"for it. Use Rigel's own app commands instead (typing, keys, button clicks, scrolling), "
+                       f"which show an approval card first.")
+                self.steps.append(ToolStep(
+                    kind="call", tool=tool, arguments=arguments, status="error",
+                    ms=round((time.monotonic() - started) * 1000),
+                    detail="refused: Mac tool without Rigel's approval",
+                ))
+                return msg, True
             missing = _missing_target(tool, arguments)
             if missing is not None:
                 msg = (f"Not run: there is no file at {missing}. Don't guess paths. Find the file first "
@@ -585,7 +639,8 @@ def _ollama_loop(text: str, model: str, host: str, runner: _Runner, max_steps: i
     used = 0
     for _ in range(max_steps + 2):
         tools = runner.tools() if used < max_steps else [RESPOND_TOOL]
-        body = {"model": model, "stream": False, "messages": messages, "tools": [_ollama_tool(t) for t in tools]}
+        body = {"model": model, "stream": False, "messages": messages, "tools": [_ollama_tool(t) for t in tools],
+                "keep_alive": llm_providers.keep_alive()}
         try:
             result = llm_providers._ollama_request(host, "/api/chat", body, timeout=60.0)
         except (urllib.error.URLError, TimeoutError) as e:
@@ -641,7 +696,7 @@ def respond(text: str, llm_config: dict, toolbox_config: dict,
     if use_toolbox:
         base_url = toolbox_client.discover_base_url(toolbox_config.get("url"))
         toolbox_client.client().ping(base_url)  # fail fast, before spending an LLM call
-    runner = _Runner(base_url)
+    runner = _Runner(base_url, text)
     max_steps = max(1, min(int(toolbox_config.get("max_steps") or DEFAULT_MAX_STEPS), 15))
     provider = llm_config.get("provider")
     try:
@@ -658,7 +713,7 @@ def respond(text: str, llm_config: dict, toolbox_config: dict,
     except ToolBoxUnavailable as e:
         e.steps = runner.steps  # type: ignore[attr-defined]
         raise
-    reply = _sanitize_reply(reply, commands, runner.steps)
+    reply = _sanitize_reply(reply, commands, runner.steps, asked=text)
     if runner.open_globe:
         commands = [*commands, gods_eye.open_command(runner.globe_url)]
     if cards is not None:
@@ -678,7 +733,51 @@ _CLAIMED_ACTION = re.compile(
     r"\bI(?:'ve| have)? (?:called|run|ran|executed|deleted|sent|created|moved|checked)\b|\b[\w-]+\.[\w.]+ with\b", re.I)
 
 
-def _sanitize_reply(reply: str, commands: list[dict], steps: list[ToolStep]) -> str:
+# How a small model talks about calling tools instead of answering. Only that:
+# "the ToolBox can't reach that folder" is a real answer and stays.
+_PLUMBING = re.compile(
+    r"\b(?:toolbox_(?:call|need)|gods_eye_\w+)\b|\bfunction call\b|\btool (?:call|execution)\b|\bJSON (?:response|object)\b|"
+    r"\b(?:tools?|toolbox)\b[^.!?]*\bmatch(?:es)? the (?:intent|request)\b|\bcall the tool\b|\bcorrected call\b|"
+    r"\bpass(?:ing)? the arguments\b|\bwith (?:the )?arguments\b", re.I)
+_ASKED_FOR_JSON = re.compile(r"\bjson\b|\bcode\b", re.I)
+_ADMITS_FAILURE = re.compile(
+    r"\b(?:no|not|unable|fail(?:s|ed|ure)?|errors?|problem|trouble|unavailable|offline|blocked|denied|refused|cannot)\b|n['\u2019]t\b", re.I)
+FAILED_REPLY = "I tried, but that didn't work, so I don't have an answer for you. The details are in the chat."
+
+
+def _drop_json(text: str) -> str:
+    """The text without any JSON objects, or lists of them, written into it."""
+    out, i, decoder = [], 0, json.JSONDecoder()
+    while i < len(text):
+        if text[i] in "{[":
+            try:
+                data, end = decoder.raw_decode(text, i)
+            except ValueError:
+                pass
+            else:
+                if isinstance(data, dict) or (isinstance(data, list) and data and isinstance(data[0], dict)):
+                    i = end
+                    continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
+def without_plumbing(reply: str, asked: str = "") -> str:
+    """The reply without raw JSON or talk about tool calls; "" if that is all
+    it was. Live (llama3.1:8b, 2026-12-25): the answer to "Tell me the weather
+    in Paris" was tool text followed by {"map": "Rain with thunderstorms..."}."""
+    if _ASKED_FOR_JSON.search(asked):
+        return (reply or "").strip()
+    text = _drop_json(reply or "")
+    if text == reply and not _PLUMBING.search(text):
+        return text.strip()     # nothing to remove: keep its line breaks
+    # A full stop inside a tool name ("weatherapi.get_alerts") ends no sentence.
+    kept = [s for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip(" `\"'.,:") and not _PLUMBING.search(s)]
+    return " ".join(s.strip() for s in kept).replace("```json", "").replace("```", "").strip()
+
+
+def _sanitize_reply(reply: str, commands: list[dict], steps: list[ToolStep], asked: str = "") -> str:
     """Guard the spoken reply against small-model leaks (live, llama3.1:8b:
     'respond(commands=[...])' in the text, and 'waiting on your approval'
     for a ToolBox call that had already run). Drops leaked tool-call text;
@@ -691,7 +790,13 @@ def _sanitize_reply(reply: str, commands: list[dict], steps: list[ToolStep]) -> 
     cleaned = " ".join(
         sent for sent in re.split(r"(?<=[.!?])\s+", cleaned) if not _LOOSEN_SAFETY.search(sent)
     ).strip()
+    cleaned = without_plumbing(cleaned, asked)
     calls = [s for s in steps if s.kind == "call"]
+    # Every call failed, so anything stated as a result is made up (live,
+    # 2026-12-25: "listed 2 aircraft"). A question back to the user is fine.
+    if calls and all(s.status == "error" for s in calls) and not commands:
+        if not cleaned or not (_ADMITS_FAILURE.search(cleaned) or cleaned.endswith("?")):
+            return FAILED_REPLY
     # With no command there is nothing to approve: a ToolBox call has already
     # had its answer by now (live 2026-12-25: "waiting for approval to open a
     # visual HTML report", when nothing had been asked for).
@@ -720,4 +825,4 @@ def _step_sentence(s: ToolStep) -> str:
         return f"I didn't run {name}, since it wasn't approved."
     if s.status == "expired":
         return f"{name} wasn't run: the server stopped waiting for your answer."
-    return f"{name} failed" + (f": {s.detail}" if s.detail else ".")
+    return "Part of that failed. The details are in the chat."
